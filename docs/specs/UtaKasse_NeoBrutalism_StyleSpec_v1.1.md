@@ -1,6 +1,7 @@
 # UtaKasse 視覺改版規格：Neo-Brutalism
 
-> 版本 v1.0 ｜ 2026-09-24
+> 版本 v1.1 ｜ 2026-12-14
+> v1.1 變更：`--rose` 用途從「僅限 Toast」放寬為「錯誤訊息」（含備份還原失敗提示框）；新增第 5-14 節檔案選擇按鈕；結帳 CTA 補上「金額不足」狀態規則（5-6）；Toast 位置改到 Nav 上方（5-11）。
 > 取代：v3 Wisteria Glass（紫藤磨砂玻璃）
 > 範圍：**只改視覺層**（CSS、樣式物件、色彩 token）。不動資料庫、商業邏輯、路由、文案與元件結構。
 
@@ -38,7 +39,7 @@ Neo-Brutalism 是經典 Brutalism 更乾淨、更有結構的版本：保留原�
 | `--ink` | `#1A1A1A` | 主文字、**所有邊框**、硬陰影、危險操作按鈕底色 |
 | `--muted` | `#4F5B5A` | 次要文字、說明文字、placeholder |
 | `--line-soft` | `rgba(26,26,26,0.12)` | 背景格線、表格內分隔線（唯一允許的半透明色） |
-| `--rose` | `#D96868` | **僅限 Toast 錯誤訊息**（沿用既有規則，不可用在其他地方） |
+| `--rose` | `#D96868` | **僅限錯誤訊息**：Toast 錯誤、備份還原等操作失敗的提示框（不可用在按鈕、裝飾、標籤） |
 
 ### 1-3 色彩分工（取代舊規則）
 
@@ -56,7 +57,7 @@ Neo-Brutalism 是經典 Brutalism 更乾淨、更有結構的版本：保留原�
 
 - `#FF9F1C`、`#FFBF69`、`#2EC4B6`、`#CBF3F0` 上面的文字**一律用 `#1A1A1A` 黑字**。
   原因：白字放在橘色／青綠上對比度只有約 2:1，在攤位強光下會看不清楚。
-- 白字只允許出現在 `#1A1A1A`（危險按鈕）與 `#D96868`（Toast）上。
+- 白字只允許出現在 `#1A1A1A`（危險按鈕）與 `#D96868`（錯誤訊息）上。
 - 金額、數量、總計等**數字一律黑字**，必要時放在白底或橘底色塊上。
 
 ---
@@ -208,6 +209,8 @@ padding: 16px;
 
 - 結帳 CTA（`checkoutCta`）：`#FF9F1C` 實色、`var(--shadow-lg)`、字級 20px／800，要是整個畫面最醒目的東西
 - 刪除 `checkoutCta.gradient` 的漸層，改 `background: '#FF9F1C'`
+- **金額不足（現金實收 < 應收）**：結帳 CTA 外觀套 `disabled`（灰底灰字灰框、無陰影），文字顯示「金額不足或未收銀」；仍可點擊，點了跳 Toast 說明原因。收夠錢才變回橘色。
+- 購物車內 −／＋／🗑 一律 44×44px，購物車列表單欄排列
 
 ### 5-7 輸入框 / select / textarea
 
@@ -240,7 +243,8 @@ padding: 16px;
 
 - 成功：`#2EC4B6` 底＋黑字＋黑框＋`--shadow-sm`
 - 一般資訊：`#FFFFFF` 底＋黑字＋黑框＋`--shadow-sm`
-- 錯誤：`#D96868` 底＋白字＋黑框＋`--shadow-sm`（`--rose` 唯一合法使用處）
+- 錯誤：`#D96868` 底＋白字＋黑框＋`--shadow-sm`
+- 位置：底部 Nav 上方（`bottom: calc(92px + safe-area)`），不可蓋住 Nav tab
 
 ### 5-12 報表頁數字與圖表
 
@@ -266,6 +270,12 @@ export const PRODUCT_COLOR_PRESETS = [
 export const PRODUCT_PLACEHOLDER_BACKGROUNDS = ['#FFBF69', '#CBF3F0'];
 ```
 ⚠ 使用者既有商品存的是舊色碼 → **不要寫 migration 改資料庫**，舊顏色照樣顯示即可；新色板只影響之後新增的商品。
+
+### 5-14 檔案選擇（CSV／備份 JSON 匯入）
+
+- 不使用瀏覽器原生「Choose File」外觀：原生 `input[type=file]` 隱藏，改用元件 `FilePickerButton`
+- 外觀：secondary 按鈕（白底黑框硬陰影）＋上傳 icon，文字如「選擇 CSV 檔」
+- 按鈕旁用 Caption 顯示檔名；未選擇時顯示「尚未選擇檔案」
 
 ---
 
@@ -309,7 +319,7 @@ export const PRODUCT_PLACEHOLDER_BACKGROUNDS = ['#FFBF69', '#CBF3F0'];
 ## 9. 驗收條件
 
 - [ ] 全專案 grep `backdrop-filter`、`backdropFilter`、`blur(` → **0 筆**
-- [ ] 全專案 grep 第 4 節列出的舊色碼 → **0 筆**（`#D96868` 除外，且只出現在 Toast 錯誤）
+- [ ] 全專案 grep 第 4 節列出的舊色碼 → **0 筆**（`#D96868` 除外，且只出現在錯誤訊息）
 - [ ] 所有按鈕、卡片、輸入框、Header、Nav、Modal 都有黑框＋硬陰影（blur 為 0）
 - [ ] 橘、杏、青綠、薄荷底上沒有白字
 - [ ] 按鈕按下有「位移＋陰影消失」回饋

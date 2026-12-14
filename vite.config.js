@@ -15,7 +15,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'utakasse-logo.png'],
+      includeAssets: ['icon-192.png', 'utakasse-logo.png'],
       manifest: {
         name: '姬帳 UtaKasse',
         short_name: 'UtaKasse',
@@ -26,6 +26,7 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         orientation: 'portrait',
+        lang: 'zh-Hant',
         icons: [
           {
             src: 'icon-192.png',

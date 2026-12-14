@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { getAccessToken, backupToDrive, restoreFromDrive } from '../lib/googleDrive'
 import { exportAllData, importAllData } from '../db'
 import Button from './Button.jsx'
+import FilePickerButton from './FilePickerButton.jsx'
 import { ui } from '../lib/uiPalette.js'
 
 export default function BackupRestore() {
@@ -84,12 +85,11 @@ export default function BackupRestore() {
       <div style={{ fontSize: 12, color: ui.muted, fontWeight: 500, marginBottom: 10 }}>
         可匯入別人給你的備份檔，還原後會覆蓋目前所有資料。
       </div>
-      <input
-        type="file"
-        accept=".json"
-        onChange={handleRestoreFromFile}
+      <FilePickerButton
+        accept=".json,application/json"
+        label="選擇備份檔（.json）"
         disabled={status === 'loading'}
-        style={{ fontSize: 13 }}
+        onSelect={(file) => handleRestoreFromFile({ target: { files: [file], value: '' } })}
       />
 
       {/* 狀態訊息 */}
