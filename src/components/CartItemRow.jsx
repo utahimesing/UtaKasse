@@ -23,8 +23,8 @@ const styles = {
     padding: 3,
   },
   qtyBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     border: 'none',
     borderRadius: 999,
     background: 'transparent',

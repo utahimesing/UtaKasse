@@ -1,7 +1,7 @@
 import NumpadDigits from './NumpadDigits.jsx';
 import Button from './Button.jsx';
 import { ShoppingCart, CircleDollarSign, ArrowLeft } from 'lucide-react';
-import { surface, ui, border, shadow, checkoutCta } from '../lib/uiPalette.js';
+import { surface, ui, border, shadow, checkoutCta, buttonVariants } from '../lib/uiPalette.js';
 import { t } from '../i18n/t.js';
 import { getString } from '../lib/strings.js';
 import { describeComponents, isBundleLine } from '../lib/cart.js';
@@ -61,16 +61,16 @@ const S = {
     boxShadow: active ? shadow.sm : 'none',
   }),
   qtyBtn: {
-    width: 32, height: 32, border: border.solidSm,
+    width: 44, height: 44, border: border.solidSm,
     background: ui.white, color: ui.ink,
-    fontSize: 16, fontWeight: 800, cursor: 'pointer',
+    fontSize: 20, fontWeight: 800, cursor: 'pointer',
     borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center',
     padding: 0, lineHeight: 1,
   },
   trashBtn: {
     border: border.dashed, background: ui.white,
-    color: ui.ink, width: 32, height: 32,
-    borderRadius: 8, cursor: 'pointer', fontSize: 12,
+    color: ui.ink, width: 44, height: 44,
+    borderRadius: 8, cursor: 'pointer', fontSize: 16,
     display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
   },
   // 贈品提醒：整條杏色色帶、大字，結帳前一定看得到
@@ -151,7 +151,7 @@ export default function CheckoutModal({
         </div>
 
         <div style={S.body}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 12px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 10 }}>
             {cart.map((it) => {
               const maxQty = typeof getMaxQty === 'function' ? getMaxQty(it) : Number.MAX_SAFE_INTEGER;
               const bundle = isBundleLine(it);
@@ -170,12 +170,12 @@ export default function CheckoutModal({
                     </div>
                   ) : null}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ fontSize: 12, color: ui.muted, fontWeight: 700 }}>NT${it.unitPrice}</div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <button type="button" onClick={() => onDec(it.lineId)} disabled={it.qty <= 1} style={{ ...S.qtyBtn, opacity: it.qty <= 1 ? 0.35 : 1 }}>-</button>
-                      <span style={{ fontWeight: 800, fontSize: 14, minWidth: 18, textAlign: 'center' }}>{it.qty}</span>
-                      <button type="button" onClick={() => onInc(it.lineId)} disabled={it.qty >= maxQty} style={{ ...S.qtyBtn, opacity: it.qty >= maxQty ? 0.35 : 1 }}>+</button>
-                      <button type="button" onClick={() => onRemove(it.lineId)} style={S.trashBtn} aria-label="移除">🗑</button>
+                    <div style={{ fontSize: 13, color: ui.muted, fontWeight: 700 }}>NT${it.unitPrice}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <button type="button" onClick={() => onDec(it.lineId)} disabled={it.qty <= 1} style={{ ...S.qtyBtn, opacity: it.qty <= 1 ? 0.35 : 1 }} aria-label="減少數量">−</button>
+                      <span style={{ fontWeight: 800, fontSize: 16, minWidth: 24, textAlign: 'center' }}>{it.qty}</span>
+                      <button type="button" onClick={() => onInc(it.lineId)} disabled={it.qty >= maxQty} style={{ ...S.qtyBtn, opacity: it.qty >= maxQty ? 0.35 : 1 }} aria-label="增加數量">+</button>
+                      <button type="button" onClick={() => onRemove(it.lineId)} style={{ ...S.trashBtn, marginLeft: 8 }} aria-label="移除">🗑</button>
                     </div>
                   </div>
                 </div>
@@ -264,9 +264,15 @@ export default function CheckoutModal({
             success={checkoutPhase === 'done'}
             loading={checkoutPhase === 'processing'}
             disabled={checkoutDisabled}
+            aria-disabled={checkoutDisabled || cashInsufficient}
             onClick={onCheckout}
-            style={{ width: '100%', fontSize: checkoutCta.fontSize, fontWeight: checkoutCta.fontWeight, boxShadow: checkoutDisabled ? 'none' : checkoutCta.shadow }}
-            leftIcon={<CircleDollarSign size={20} color={ui.ink} />}
+            style={{
+              width: '100%', fontSize: checkoutCta.fontSize, fontWeight: checkoutCta.fontWeight,
+              boxShadow: checkoutDisabled ? 'none' : checkoutCta.shadow,
+              // 金額不足：外觀跟 disabled 一樣（灰底灰字、無陰影），但仍可點，點了會跳 Toast 說明原因
+              ...(cashInsufficient && !checkoutDisabled && checkoutPhase === 'idle' ? { ...buttonVariants.disabled, cursor: 'pointer' } : null),
+            }}
+            leftIcon={<CircleDollarSign size={20} color={cashInsufficient && checkoutPhase === 'idle' ? ui.disabledText : ui.ink} />}
           >
             {checkoutPhase === 'done'
               ? t('sales.checkoutDone')

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import ProductCard from '../components/ProductCard.jsx';
 import CartItemRow from '../components/CartItemRow.jsx';
+import FilePickerButton from '../components/FilePickerButton.jsx';
 import NumpadDigits from '../components/NumpadDigits.jsx';
 import BundlePickerModal from '../components/BundlePickerModal.jsx';
 import Toast from '../components/Toast.jsx';
@@ -747,13 +748,11 @@ export default function Preorders() {
               {t('preorders.downloadTemplate')}
             </Button>
           </div>
-          <input
-            type="file"
+          <FilePickerButton
             accept=".csv,text/csv"
+            label="選擇 CSV 檔"
             disabled={importing || !selectedEventId}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (!f) return;
+            onSelect={(f) => {
               importPreordersFromFile(f).catch((err) => console.error(err));
             }}
           />

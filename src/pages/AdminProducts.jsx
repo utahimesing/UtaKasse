@@ -12,6 +12,7 @@ import { buildCsvParseError, hasRequiredFields, parseCleanCsv, pickField, readCs
 import { PRODUCT_COLOR_PRESETS as COLOR_PRESETS, ui, border, shadow, surface, buttonVariants } from '../lib/uiPalette.js';
 import BackupRestore from '../components/BackupRestore.jsx';
 import Button from '../components/Button.jsx';
+import FilePickerButton from '../components/FilePickerButton.jsx';
 import SectionHeader from '../components/SectionHeader.jsx';
 import SlotEditor from '../components/SlotEditor.jsx';
 import { makeEmptySlot } from '../lib/slots.js';
@@ -1043,7 +1044,11 @@ export default function AdminProducts({ products = [], refreshProducts }) {
       <div style={{ padding: 14 }}>
         <SectionHeader
           title={t('admin.title')}
-          subtitle={`${showArchived ? t('admin.showArchivedLabel') : t('admin.showSellingLabel')} · ${filteredProducts.length} 件`}
+          subtitle={(
+            <span style={{ whiteSpace: 'nowrap' }}>
+              {showArchived ? t('admin.showArchivedLabel') : t('admin.showSellingLabel')} · {filteredProducts.length} 件
+            </span>
+          )}
           action={(
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end', padding: '0 4px 4px 0' }}>
               <button
@@ -1399,12 +1404,10 @@ export default function AdminProducts({ products = [], refreshProducts }) {
             </div>
 
             <div style={{ marginTop: 10 }}>
-              <input
-                type="file"
+              <FilePickerButton
                 accept=".csv,text/csv"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (!f) return;
+                label="選擇 CSV 檔"
+                onSelect={(f) => {
                   importProducts(f).catch((err) => {
                     console.error(err);
                     toast.show(`商品 CSV 解析失敗：${err instanceof Error ? err.message : '未知錯誤'}`);
