@@ -98,7 +98,16 @@ textarea:focus {
   position: relative;
   z-index: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   overflow-x: hidden;
+}
+
+/* 銷售頁整頁＝一個螢幕高。dvh 會扣掉手機瀏覽器的網址列，舊瀏覽器退回 vh；
+   min-height 給橫放手機用：太矮時改成整頁捲動 */
+.app-fit {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 560px;
 }
 
 /* ── 全頁方格紙背景（格線要淡，不可搶內容） ── */

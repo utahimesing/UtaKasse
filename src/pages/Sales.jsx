@@ -19,7 +19,7 @@ import { ui, border, shadow, checkoutCta } from '../lib/uiPalette.js';
 
 const styles = {
   page: {
-    height: 'calc(100vh - 188px)', minHeight: 520,
+    height: '100%', // 可用高度由 App.jsx 的 contentFit 決定，不寫死頁首高度
     background: 'transparent', fontFamily: 'inherit',
     color: ui.ink, display: 'flex', flexDirection: 'column',
     gap: 14, overflow: 'hidden', position: 'relative',

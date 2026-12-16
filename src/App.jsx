@@ -16,6 +16,14 @@ const styles = {
     backgroundColor: 'transparent',
     minHeight: '100vh',
   },
+  // 銷售頁：整頁剛好一個螢幕高（高度在 index.css 的 .app-fit），
+  // 頁首變一行或兩行都由 flex 自動分配，結帳按鈕不會被底部 Nav 蓋住
+  appFit: {
+    fontFamily: 'inherit',
+    backgroundColor: 'transparent',
+    display: 'flex',
+    flexDirection: 'column',
+  },
 
   // ── Header：白底＋黑框＋硬陰影，底部兩角圓 18px ──
   header: {
@@ -83,7 +91,14 @@ const styles = {
 
   // ── Content：bottom padding 配合 nav 高度 ──
   contentPad: {
-    padding: '20px 18px 94px', // top 20px 統一控制，全部頁面都從這裡算
+    padding: '20px 18px calc(94px + env(safe-area-inset-bottom, 0px))', // top 20px 統一控制，全部頁面都從這裡算
+  },
+  // 銷售頁用：底部只留 Nav 高度＋一點空隙，多的空間給商品列表
+  contentFit: {
+    padding: '20px 18px calc(84px + env(safe-area-inset-bottom, 0px))',
+    flex: 1,
+    minHeight: 0,
+    boxSizing: 'border-box',
   },
 
   // ── Nav：浮島風格 ──
@@ -172,8 +187,10 @@ export default function App() {
     };
   }, [refreshProducts]);
 
+  const fitScreen = activeTab === 'sales';
+
   return (
-    <div style={styles.app}>
+    <div className={fitScreen ? 'app-fit' : undefined} style={fitScreen ? styles.appFit : styles.app}>
       <header style={styles.header}>
         <h1 style={styles.title}>
           <img
@@ -212,7 +229,7 @@ export default function App() {
         </div>
       </header>
 
-      <div style={styles.contentPad}>
+      <div style={fitScreen ? styles.contentFit : styles.contentPad}>
         {!seedReady ? (
           <div style={{ padding: 22, color: ui.muted, fontWeight: 700 }}>載入資料中…</div>
         ) : (
