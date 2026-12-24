@@ -11,6 +11,7 @@ import { useToast } from '../lib/useToast.js';
 import { buildCsvParseError, hasRequiredFields, parseCleanCsv, pickField, readCsvFileWithEncoding, withBom } from '../lib/csvImport.js';
 import { PRODUCT_COLOR_PRESETS as COLOR_PRESETS, ui, border, shadow, surface, buttonVariants } from '../lib/uiPalette.js';
 import BackupRestore from '../components/BackupRestore.jsx';
+import { clearSafetySnapshots } from '../lib/safetyBackup.js';
 import Button from '../components/Button.jsx';
 import FilePickerButton from '../components/FilePickerButton.jsx';
 import SectionHeader from '../components/SectionHeader.jsx';
@@ -344,6 +345,7 @@ export default function AdminProducts({ products = [], refreshProducts }) {
       ]);
     });
 
+    await clearSafetySnapshots(); // 清空就是要全部消失，還原點也一起刪
     await ensureSeedData();
     toast.show(t('admin.clearedAll'), 'success');
     await refreshProducts?.();
@@ -1784,7 +1786,7 @@ export default function AdminProducts({ products = [], refreshProducts }) {
 
         {/* 備份/還原 */}
         <div style={{ ...styles.formCard, marginTop: 12 }}>
-          <div style={styles.h2}>雲端備份</div>
+          <div style={styles.h2}>備份與還原</div>
             <div style={styles.h2Bar} />
           <BackupRestore />
         </div>

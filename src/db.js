@@ -5,7 +5,7 @@ import {
   migrateBackupPayload,
   migrateBonusRuleV3toV4,
 } from './lib/migrations.js';
-import { isVoided, txStockUsage, normalizeVoidReason } from './lib/voidTx.js';
+import { isVoided, txStockToReturn, txStockUsage, normalizeVoidReason } from './lib/voidTx.js';
 
 /**
  * Dexie database (IndexedDB)
@@ -238,6 +238,14 @@ export function validateBackupPayload(data) {
     if (tx.voided === true && tx.voidReason != null) {
       ensureString(tx.voidReason, `transactions[${idx}].voidReason`, { max: 200, allowEmpty: true });
     }
+    // v1.1.7 實際扣掉的庫存（選填）：{ 商品id: 數量 }
+    if (typeof tx.stockDeducted !== 'undefined') {
+      if (!isPlainObject(tx.stockDeducted)) throw new Error(`備份格式錯誤：transactions[${idx}].stockDeducted 必須是物件`);
+      Object.entries(tx.stockDeducted).forEach(([k, v]) => {
+        ensureNumber(v, `transactions[${idx}].stockDeducted.${k}`);
+        if (v < 0) throw new Error(`備份格式錯誤：transactions[${idx}].stockDeducted.${k} 必須 ≥ 0`);
+      });
+    }
   });
 
   (data.paymentMethods ?? []).forEach((pm, idx) => {
@@ -261,6 +269,59 @@ export async function setEventCashFloat(eventId, dateKey, amount) {
   return n;
 }
 
+// ===== 結帳／預購取件寫入（v1.1.7 從頁面集中到這裡，方便測試） =====
+
+/**
+ * 扣庫存，回傳「實際扣掉幾個」{ 商品id: 數量 }，存進交易的 stockDeducted 給作廢用。
+ * 庫存最低到 0；不限庫存或已刪除的商品不扣、不記。必須在 rw transaction 裡呼叫。
+ */
+async function deductStock(usage) {
+  const deducted = {};
+  for (const [productId, used] of usage) {
+    const prod = await db.products.get(productId);
+    if (!prod || typeof prod.stock !== 'number') continue;
+    const actual = Math.min(Math.max(0, prod.stock), used);
+    await db.products.update(productId, { stock: Math.max(0, prod.stock) - actual });
+    deducted[productId] = actual;
+  }
+  return deducted;
+}
+
+/** 現場銷售：扣庫存＋寫交易，任何一步失敗就整筆回滾 */
+export async function commitSaleTx(tx) {
+  return db.transaction('rw', db.products, db.transactions, async () => {
+    const stockDeducted = await deductStock(txStockUsage(tx));
+    await db.transactions.add({ ...tx, stockDeducted });
+  });
+}
+
+/**
+ * 預購取件：扣庫存＋寫交易＋預購單改「已取件」，任何一步失敗就整筆回滾。
+ * 在 transaction 裡重新確認狀態，所以連點或兩個分頁同時按，也只會成功一次。
+ * addOnTx：同批加購（另一筆交易），沒有就傳 null。
+ */
+export async function commitPreorderPickup(preorderTx, addOnTx = null) {
+  return db.transaction('rw', db.products, db.preOrders, db.transactions, async () => {
+    const po = await db.preOrders.get(preorderTx.preorderId);
+    if (!po) throw new Error('找不到這張預購單');
+    if (po.status === 'collected') throw new Error('這張預購單已經取件了');
+
+    const stockDeducted = await deductStock(txStockUsage(preorderTx));
+    await db.transactions.add({ ...preorderTx, stockDeducted });
+
+    if (addOnTx) {
+      const addOnDeducted = await deductStock(txStockUsage(addOnTx));
+      await db.transactions.add({ ...addOnTx, stockDeducted: addOnDeducted });
+    }
+
+    await db.preOrders.update(po.id, {
+      status: 'collected',
+      collectedAt: Date.now(),
+      transactionId: preorderTx.id,
+    });
+  });
+}
+
 // ===== 作廢交易（v1.1.1）：保留紀錄、加回庫存、預購取件改回未取件 =====
 // 全部包在同一個 transaction：任何一步失敗就整筆回滾
 export async function voidTransaction(txId, { reason = '' } = {}) {
@@ -269,7 +330,7 @@ export async function voidTransaction(txId, { reason = '' } = {}) {
     if (!tx) throw new Error('找不到這筆交易');
     if (isVoided(tx)) throw new Error('這筆交易已經作廢過了');
 
-    for (const [productId, qty] of txStockUsage(tx)) {
+    for (const [productId, qty] of txStockToReturn(tx)) {
       const prod = await db.products.get(productId);
       if (!prod || typeof prod.stock !== 'number') continue; // 已刪除或不限庫存
       await db.products.update(productId, { stock: prod.stock + qty });
@@ -294,6 +355,11 @@ export async function voidTransaction(txId, { reason = '' } = {}) {
 }
 // ===== 備份：讀出所有資料 =====
 export async function exportAllData() {
+  // 包在同一個唯讀 transaction：備份到一半剛好結帳，也不會出現「有交易、沒扣庫存」的備份
+  const tables = [
+    db.events, db.categories, db.products, db.bonusRules,
+    db.paymentMethods, db.preOrders, db.transactions,
+  ];
   const [
     events,
     categories,
@@ -302,15 +368,7 @@ export async function exportAllData() {
     paymentMethods,
     preOrders,
     transactions,
-  ] = await Promise.all([
-    db.events.toArray(),
-    db.categories.toArray(),
-    db.products.toArray(),
-    db.bonusRules.toArray(),
-    db.paymentMethods.toArray(),
-    db.preOrders.toArray(),
-    db.transactions.toArray(),
-  ])
+  ] = await db.transaction('r', tables, () => Promise.all(tables.map((tb) => tb.toArray())))
 
   return {
     version: CURRENT_BACKUP_VERSION,
@@ -326,8 +384,9 @@ export async function exportAllData() {
 }
 
 // ===== 還原：把資料寫回所有資料表（v3／v4 備份會先轉成 v5） =====
-export async function importAllData(rawData) {
-  validateBackupPayload(rawData);
+// trusted：這台裝置自己存的還原點，不再驗證（避免自己的資料因為格式限制救不回來）
+export async function importAllData(rawData, { trusted = false } = {}) {
+  if (!trusted) validateBackupPayload(rawData);
   const data = migrateBackupPayload(rawData);
 
   await db.transaction(
