@@ -11,16 +11,34 @@ export function getAccessToken() {
       reject(new Error('缺少 Google OAuth Client ID，請設定 VITE_GOOGLE_CLIENT_ID'))
       return
     }
+    if (typeof google === 'undefined' || !google.accounts?.oauth2) {
+      reject(new Error('Google 登入元件沒有載入，請確認網路連線後重新整理'))
+      return
+    }
     const tokenClient = google.accounts.oauth2.initTokenClient({
       client_id: CLIENT_ID,
       scope: SCOPES,
       callback: (response) => {
-        if (response.error) reject(response)
+        if (response.error) reject(new Error(`Google 登入失敗（${response.error_description || response.error}）`))
         else resolve(response.access_token)
+      },
+      // 關掉登入視窗、或視窗被瀏覽器擋住時會走這裡；沒有接的話畫面會一直停在「備份中」
+      error_callback: (err) => {
+        reject(new Error(
+          err?.type === 'popup_closed' ? 'Google 登入視窗被關閉了'
+            : err?.type === 'popup_failed_to_open' ? 'Google 登入視窗被瀏覽器擋住了，請允許彈出視窗'
+              : 'Google 登入失敗，請再試一次',
+        ))
       },
     })
     tokenClient.requestAccessToken({ prompt: 'consent' })
   })
+}
+
+// 讀 Google Drive 回應；失敗時丟出看得懂的錯誤，不要當成「沒有檔案」繼續往下做
+async function readJson(res, action) {
+  if (!res.ok) throw new Error(`${action}失敗（Google Drive 回應 ${res.status}），請稍後再試`)
+  return res.json()
 }
 
 // 找或建立備份資料夾
@@ -30,7 +48,7 @@ async function getOrCreateFolder(token) {
     `https://www.googleapis.com/drive/v3/files?q=name='${FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`,
     { headers: { Authorization: `Bearer ${token}` } }
   )
-  const searchData = await searchRes.json()
+  const searchData = await readJson(searchRes, '尋找備份資料夾')
 
   if (searchData.files && searchData.files.length > 0) {
     return searchData.files[0].id
@@ -48,7 +66,7 @@ async function getOrCreateFolder(token) {
       mimeType: 'application/vnd.google-apps.folder',
     }),
   })
-  const folder = await createRes.json()
+  const folder = await readJson(createRes, '建立備份資料夾')
   return folder.id
 }
 
@@ -65,7 +83,7 @@ export async function backupToDrive(data, tokenFromCaller) {
     `https://www.googleapis.com/drive/v3/files?q=name='${BACKUP_FILENAME}' and '${folderId}' in parents and trashed=false`,
     { headers: { Authorization: `Bearer ${token}` } }
   )
-  const searchData = await searchRes.json()
+  const searchData = await readJson(searchRes, '尋找備份檔')
 
   const metadata = {
     name: BACKUP_FILENAME,
@@ -130,7 +148,7 @@ export async function restoreFromDrive(tokenFromCaller) {
     `https://www.googleapis.com/drive/v3/files?q=name='${BACKUP_FILENAME}' and '${folderId}' in parents and trashed=false`,
     { headers: { Authorization: `Bearer ${token}` } }
   )
-  const searchData = await searchRes.json()
+  const searchData = await readJson(searchRes, '尋找備份檔')
 
   if (!searchData.files || searchData.files.length === 0) {
     throw new Error('找不到備份檔案')
@@ -142,6 +160,6 @@ export async function restoreFromDrive(tokenFromCaller) {
     { headers: { Authorization: `Bearer ${token}` } }
   )
 
-  const data = await fileRes.json()
+  const data = await readJson(fileRes, '下載備份檔')
   return data
 }

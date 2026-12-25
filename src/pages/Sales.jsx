@@ -3,12 +3,12 @@ import ProductCard from '../components/ProductCard.jsx';
 import CheckoutModal from '../components/CheckoutModal.jsx';
 import BundlePickerModal from '../components/BundlePickerModal.jsx';
 import Toast from '../components/Toast.jsx';
-import db, { createUUID } from '../db.js';
+import db, { createUUID, commitSaleTx } from '../db.js';
 import { evalBonuses } from '../lib/bonuses.js';
 import { calcCartTotals } from '../lib/promo.js';
 import {
   addLine, setLineQty, removeLine, makeSingleLine, makeBundleLine,
-  maxQtyForLine, qtyOfProductInCart, usageByProduct, lineToTxItem,
+  maxQtyForLine, qtyOfProductInCart, lineToTxItem,
 } from '../lib/cart.js';
 import { getTaipeiDateKey, getTaipeiTimeHMS } from '../lib/dateTaipei.js';
 import { pickDefaultPaymentId } from '../lib/cash.js';
@@ -19,7 +19,7 @@ import { ui, border, shadow, checkoutCta } from '../lib/uiPalette.js';
 
 const styles = {
   page: {
-    height: 'calc(100vh - 188px)', minHeight: 520,
+    height: '100%', // 可用高度由 App.jsx 的 contentFit 決定，不寫死頁首高度
     background: 'transparent', fontFamily: 'inherit',
     color: ui.ink, display: 'flex', flexDirection: 'column',
     gap: 14, overflow: 'hidden', position: 'relative',
@@ -149,6 +149,7 @@ export default function Sales({ products = [], categories = [], refreshProducts 
   const [checkoutPhase, setCheckoutPhase] = useState('idle'); // idle | processing | done
   const [showCheckout, setShowCheckout] = useState(false);
   const [giftReminder, setGiftReminder] = useState(null); // { receiptNo, gifts: string[] }
+  const committingRef = useRef(false); // 擋連點：同一時間只允許一筆結帳
   const toast = useToast();
 
   useEffect(() => {
@@ -389,22 +390,13 @@ export default function Sales({ products = [], categories = [], refreshProducts 
       note: null,
     };
 
-    // 扣庫存＋寫交易包在同一個 transaction：任何一步失敗就整筆回滾
-    const usage = usageByProduct(cart); // 單賣 ＋ 套組本身 ＋ 套組內容物 合併
-    await db.transaction('rw', db.products, db.transactions, async () => {
-      for (const [productId, used] of usage) {
-        const prod = await db.products.get(productId);
-        if (!prod || typeof prod.stock !== 'number') continue;
-        await db.products.update(productId, { stock: Math.max(0, prod.stock - used) });
-      }
-      await db.transactions.add(tx);
-    });
+    await commitSaleTx(tx); // 扣庫存＋寫交易，見 db.js
     return receiptNo;
   }
 
   async function onCheckout() {
     if (totalAmount <= 0) return;
-    if (checkoutPhase !== 'idle') return;
+    if (checkoutPhase !== 'idle' || committingRef.current) return;
 
     if (selectedPayment?.isCash) {
       const cashInt = parseInt(cashInput, 10) || 0;
@@ -414,6 +406,7 @@ export default function Sales({ products = [], categories = [], refreshProducts 
       }
     }
 
+    committingRef.current = true;
     setCheckoutPhase('processing');
 
     // 結帳成功後畫面會清空，先把要提醒的東西記下來
@@ -427,7 +420,12 @@ export default function Sales({ products = [], categories = [], refreshProducts 
         return;
       }
       setCheckoutPhase('done');
-      await refreshProducts?.();
+      // 走到這裡交易已經存好了：畫面更新失敗不能顯示「儲存失敗」，否則會讓人重複結帳
+      try {
+        await refreshProducts?.();
+      } catch (e) {
+        console.error(e);
+      }
       // 0.8s animation window
       setTimeout(() => {
         setCart([]);
@@ -445,6 +443,8 @@ export default function Sales({ products = [], categories = [], refreshProducts 
       console.error(e);
       setCheckoutPhase('idle');
       toast.show(t('admin.err.saveFailed'), 'error');
+    } finally {
+      committingRef.current = false;
     }
   }
 
@@ -573,7 +573,8 @@ export default function Sales({ products = [], categories = [], refreshProducts 
           pressDigit={pressDigit}
           pressDoubleZero={pressDoubleZero}
           pressBackspace={pressBackspace}
-          onClose={() => setShowCheckout(false)}
+          // 存檔中先不能返回：0.8 秒後會清空購物車，避免清掉下一位客人的商品
+          onClose={() => { if (checkoutPhase === 'idle') setShowCheckout(false); }}
         />
       )}
 

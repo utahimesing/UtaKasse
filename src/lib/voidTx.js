@@ -33,6 +33,19 @@ export function txStockUsage(tx) {
   return m;
 }
 
+/**
+ * 作廢時實際要加回的庫存。
+ * v1.1.7 起交易會記下當時「真的扣了幾個」（stockDeducted），庫存不足時不會加回過多；
+ * 舊交易沒有這個欄位，沿用品項數量推算。
+ */
+export function txStockToReturn(tx) {
+  const d = tx?.stockDeducted;
+  if (d && typeof d === 'object' && !Array.isArray(d)) {
+    return new Map(Object.entries(d).filter(([, n]) => Number(n) > 0).map(([id, n]) => [id, Number(n)]));
+  }
+  return txStockUsage(tx);
+}
+
 export function normalizeVoidReason(reason) {
   return String(reason ?? '').trim().slice(0, VOID_REASON_MAX);
 }

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ProductCard from '../components/ProductCard.jsx';
 import CartItemRow from '../components/CartItemRow.jsx';
 import FilePickerButton from '../components/FilePickerButton.jsx';
 import NumpadDigits from '../components/NumpadDigits.jsx';
 import BundlePickerModal from '../components/BundlePickerModal.jsx';
 import Toast from '../components/Toast.jsx';
-import db, { createUUID } from '../db.js';
+import db, { createUUID, commitPreorderPickup } from '../db.js';
 import { getTaipeiDateKey, getTaipeiTimeHMS } from '../lib/dateTaipei.js';
 import { pickDefaultPaymentId, quickCashOptions } from '../lib/cash.js';
 import { useToast } from '../lib/useToast.js';
@@ -17,10 +17,10 @@ import { escapeCsvCell } from '../lib/reporting.js';
 import { calcCartTotals } from '../lib/promo.js';
 import {
   addLine, setLineQty, removeLine, makeSingleLine, makeBundleLine,
-  maxQtyForLine, qtyOfProductInCart, usageByProduct, lineToTxItem,
+  maxQtyForLine, qtyOfProductInCart, lineToTxItem,
 } from '../lib/cart.js';
 import Button from '../components/Button.jsx';
-import { checkoutCta, ui, border, shadow, surface } from '../lib/uiPalette.js';
+import { buttonVariants, checkoutCta, ui, border, shadow, surface } from '../lib/uiPalette.js';
 
 const styles = {
   page: {
@@ -176,6 +176,9 @@ export default function Preorders() {
   const [addOnOpen, setAddOnOpen] = useState(false);
   const [addOnCart, setAddOnCart] = useState([]);
   const [bundlePicking, setBundlePicking] = useState(null);
+
+  const pickingRef = useRef(false); // 擋連點：同一時間只處理一次取件
+  const [picking, setPicking] = useState(false);
 
   const toast = useToast();
 
@@ -443,74 +446,70 @@ export default function Preorders() {
     }
   }
 
+  /** 取件共用外殼：擋連點、存檔失敗要說明（以前失敗時畫面完全沒反應） */
+  async function runPickup(pickup, preOrder) {
+    if (pickingRef.current) return;
+    pickingRef.current = true;
+    setPicking(true);
+    try {
+      const done = await pickup(preOrder);
+      if (!done) return;
+      toast.show(`${getString('A2')}${preOrder.orderId ?? preOrder.phoneLast5}`, 'success');
+      closePickup();
+    } catch (e) {
+      console.error(e);
+      toast.show(`${t('preorders.pickupFailed')}：${e instanceof Error ? e.message : '未知錯誤'}`, 'error');
+    } finally {
+      pickingRef.current = false;
+      setPicking(false);
+    }
+    await loadAll().catch((e) => console.error(e));
+  }
+
+  // pickupA／pickupB：存檔成功回傳 true；條件不足回傳 false
   async function pickupA(preOrder) {
     if (!selectedEventId) {
       toast.show(t('preorders.selectEventShort'), 'error');
-      return;
+      return false;
     }
     const evt = await getSelectedEventOrThrow();
     const createdAt = Date.now();
-    const taipeiDate = getTaipeiDateKey(new Date(createdAt));
-    const time = getTaipeiTimeHMS(new Date(createdAt));
 
-    await db.transaction('rw', db.products, db.preOrders, db.transactions, async () => {
-      // Reduce stock
-      for (const it of preOrder.items ?? []) {
-        if (!it.productId) continue;
-        const prod = await db.products.get(it.productId);
-        if (!prod) continue;
-        if (typeof prod.stock === 'number') {
-          await db.products.update(it.productId, { stock: Math.max(0, prod.stock - it.qty) });
-        }
-      }
-
-      const tx = {
-        id: createUUID(),
-        eventId: evt.id,
-        date: taipeiDate,
-        createdAt,
-        time,
-        type: 'preorder_pickup',
-        preorderId: preOrder.id,
-        items: (preOrder.items ?? []).map((it) => ({
-          productId: it.productId,
-          productName: it.productName,
-          qty: it.qty,
-          unitPrice: it.unitPrice,
-        })),
-        subtotal: 0,
-        payments: [{ methodId: null, methodName: '（已付清）', amount: 0, isCash: false }],
-        depositAlreadyPaid: preOrder.depositPaid ?? 0,
-        bonusesTriggered: [],
-        note: `${preOrder.buyerName}・${preOrder.orderId ?? preOrder.phoneLast5}`,
-      };
-
-      await db.transactions.add(tx);
-
-      await db.preOrders.update(preOrder.id, {
-        status: 'collected',
-        collectedAt: Date.now(),
-        transactionId: tx.id,
-      });
+    await commitPreorderPickup({
+      id: createUUID(),
+      eventId: evt.id,
+      date: getTaipeiDateKey(new Date(createdAt)),
+      createdAt,
+      time: getTaipeiTimeHMS(new Date(createdAt)),
+      type: 'preorder_pickup',
+      preorderId: preOrder.id,
+      items: (preOrder.items ?? []).map((it) => ({
+        productId: it.productId,
+        productName: it.productName,
+        qty: it.qty,
+        unitPrice: it.unitPrice,
+      })),
+      subtotal: 0,
+      payments: [{ methodId: null, methodName: '（已付清）', amount: 0, isCash: false }],
+      depositAlreadyPaid: preOrder.depositPaid ?? 0,
+      bonusesTriggered: [],
+      note: `${preOrder.buyerName}・${preOrder.orderId ?? preOrder.phoneLast5}`,
     });
-
-    toast.show(`${getString('A2')}${preOrder.orderId ?? preOrder.phoneLast5}`);
-    closePickup();
-    await loadAll();
+    return true;
   }
 
   async function pickupB(preOrder) {
-    if (!paymentForPickup) return;
+    if (!paymentForPickup) return false;
 
     // If cash, validate cash covers balance due + add-on
     if (paymentForPickup.isCash) {
       const n = parseInt(pickupCashInput, 10) || 0;
-      if (n < expectedTotalCollect) return;
+      if (n < expectedTotalCollect) return false;
     }
 
     if (!selectedEventId) {
       toast.show(t('preorders.selectEventShort'), 'error');
-      return;
+      return false;
     }
     const evt = await getSelectedEventOrThrow();
     const createdAt = Date.now();
@@ -526,95 +525,56 @@ export default function Preorders() {
     }));
 
     const addOnTxItems = (addOnCart ?? []).map(lineToTxItem);
-    const addOnUsage = usageByProduct(addOnCart ?? []); // 單賣 ＋ 套組本身 ＋ 套組內容物
 
     const preorderTotal = preOrder.balanceDue ?? 0;
     const addOnTotalLocal = addOnTotal;
     const addOnTotalsLocal = addOnTotals;
 
-    await db.transaction('rw', db.products, db.preOrders, db.transactions, async () => {
-      // Reduce stock for preorder items
-      for (const it of preorderItems) {
-        if (!it.productId) continue;
-        const prod = await db.products.get(it.productId);
-        if (!prod) continue;
-        if (typeof prod.stock === 'number') {
-          await db.products.update(it.productId, { stock: Math.max(0, prod.stock - it.qty) });
-        }
-      }
-
-      // Reduce stock for add-ons（含套組內容物）
-      for (const [productId, used] of addOnUsage) {
-        const prod = await db.products.get(productId);
-        if (!prod || typeof prod.stock !== 'number') continue;
-        await db.products.update(productId, { stock: Math.max(0, prod.stock - used) });
-      }
-
-      const preorderPayment = {
-        methodId: paymentForPickup.id,
-        methodName: paymentForPickup.name,
-        amount: preorderTotal,
-        isCash: paymentForPickup.isCash,
-      };
-
-      const preorderTx = {
-        id: createUUID(),
-        eventId: evt.id,
-        date: taipeiDate,
-        createdAt,
-        time,
-        type: 'preorder_pickup',
-        preorderId: preOrder.id,
-        items: preorderTxItems,
-        subtotal: preorderTotal,
-        payments: [preorderPayment],
-        depositAlreadyPaid: preOrder.depositPaid ?? 0,
-        bonusesTriggered: [],
-        note: `${preOrder.buyerName}・${preOrder.orderId ?? preOrder.phoneLast5}（訂金NT$${preOrder.depositPaid ?? 0}已付）`,
-      };
-
-      await db.transactions.add(preorderTx);
-
-      if (addOnTxItems.length > 0 && addOnTotalLocal > 0) {
-        const salePayment = {
-          methodId: paymentForPickup.id,
-          methodName: paymentForPickup.name,
-          amount: addOnTotalLocal,
-          isCash: paymentForPickup.isCash,
-        };
-
-        const saleTx = {
-          id: createUUID(),
-          eventId: evt.id,
-          date: taipeiDate,
-          createdAt,
-          time,
-          type: 'sale',
-          preorderId: null,
-          items: addOnTxItems,
-          subtotal: addOnTotalLocal,
-          grossAmount: addOnTotalsLocal.grossAmount,
-          discounts: addOnTotalsLocal.discounts,
-          discountApproximate: !!addOnTotalsLocal.approximate,
-          payments: [salePayment],
-          depositAlreadyPaid: 0,
-          bonusesTriggered: [],
-          note: `（與${preOrder.orderId ?? preOrder.phoneLast5}同批結帳）`,
-        };
-
-        await db.transactions.add(saleTx);
-      }
-
-      await db.preOrders.update(preOrder.id, {
-        status: 'collected',
-        collectedAt: Date.now(),
-        transactionId: preorderTx.id,
-      });
+    const makePayment = (amount) => ({
+      methodId: paymentForPickup.id,
+      methodName: paymentForPickup.name,
+      amount,
+      isCash: paymentForPickup.isCash,
     });
 
-    toast.show(`${getString('A2')}${preOrder.orderId ?? preOrder.phoneLast5}`);
-    closePickup();
-    await loadAll();
+    const preorderTx = {
+      id: createUUID(),
+      eventId: evt.id,
+      date: taipeiDate,
+      createdAt,
+      time,
+      type: 'preorder_pickup',
+      preorderId: preOrder.id,
+      items: preorderTxItems,
+      subtotal: preorderTotal,
+      payments: [makePayment(preorderTotal)],
+      depositAlreadyPaid: preOrder.depositPaid ?? 0,
+      bonusesTriggered: [],
+      note: `${preOrder.buyerName}・${preOrder.orderId ?? preOrder.phoneLast5}（訂金NT$${preOrder.depositPaid ?? 0}已付）`,
+    };
+
+    // 加購是 NT$0 的商品也要記一筆，否則庫存扣了卻查不到、也不能作廢
+    const addOnTx = addOnTxItems.length > 0 ? {
+      id: createUUID(),
+      eventId: evt.id,
+      date: taipeiDate,
+      createdAt,
+      time,
+      type: 'sale',
+      preorderId: null,
+      items: addOnTxItems,
+      subtotal: addOnTotalLocal,
+      grossAmount: addOnTotalsLocal.grossAmount,
+      discounts: addOnTotalsLocal.discounts,
+      discountApproximate: !!addOnTotalsLocal.approximate,
+      payments: [makePayment(addOnTotalLocal)],
+      depositAlreadyPaid: 0,
+      bonusesTriggered: [],
+      note: `（與${preOrder.orderId ?? preOrder.phoneLast5}同批結帳）`,
+    } : null;
+
+    await commitPreorderPickup(preorderTx, addOnTx);
+    return true;
   }
 
   function preorderItemsSummary(preOrder) {
@@ -624,6 +584,7 @@ export default function Preorders() {
   }
 
   const preorderIsA = activePreorder && (activePreorder.balanceDue ?? 0) === 0;
+  const preorderCollected = activePreorder?.status === 'collected';
 
   function downloadPreorderTemplate() {
     const header = ['event_name', 'order_id', 'buyer_name', 'phone_last5', 'item_name', 'item_qty', 'unit_price', 'total_price', 'paid_amount'];
@@ -829,7 +790,25 @@ export default function Preorders() {
             </div>
 
             <div style={{ marginTop: 14, ...styles.card, boxShadow: shadow.sm }}>
-              {preorderIsA ? (
+              {preorderCollected ? (
+                // 已取件：只能看內容，不能再取一次
+                <>
+                  <span style={styles.statusBadge(false)}>{t('preorders.status.done')}</span>
+                  <div style={{ marginTop: 10 }}>
+                    {(activePreorder.items ?? []).map((it, idx) => (
+                      <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '10px 0', borderBottom: `1px solid ${ui.lineSoft}` }}>
+                        <div style={{ fontWeight: 800 }}>{it.productName}</div>
+                        <div style={{ color: ui.muted, fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap' }}>
+                          {it.qty} 件 · NT${it.unitPrice} / 件
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ ...styles.caption, marginTop: 12, lineHeight: 1.6 }}>
+                    {t('preorders.collectedHint')}
+                  </div>
+                </>
+              ) : preorderIsA ? (
                 <>
                   <span style={styles.statusBadge(false)}>{t('preorders.fullPaidLabel')}</span>
                   <div style={{ marginTop: 10 }}>
@@ -848,10 +827,11 @@ export default function Preorders() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => pickupA(activePreorder)}
-                    style={{ ...styles.cta(false), background: ui.teal }}
+                    onClick={() => runPickup(pickupA, activePreorder)}
+                    disabled={picking}
+                    style={{ ...styles.cta(false), background: ui.teal, ...(picking ? buttonVariants.disabled : null) }}
                   >
-                    {t('preorders.confirmA')}
+                    {picking ? t('preorders.saving') : t('preorders.confirmA')}
                   </button>
                   <div style={{ ...styles.caption, marginTop: 10 }}>
                     {t('preorders.hintA')}
@@ -1004,12 +984,12 @@ export default function Preorders() {
                         toast.show(getString('S11'), 'error');
                         return;
                       }
-                      pickupB(activePreorder);
+                      runPickup(pickupB, activePreorder);
                     }}
-                    disabled={checkoutDisabledB(activePreorder, paymentForPickup, expectedTotalCollect)}
-                    style={styles.cta(!isCashSufficient)}
+                    disabled={picking || checkoutDisabledB(activePreorder, paymentForPickup, expectedTotalCollect)}
+                    style={{ ...styles.cta(!isCashSufficient), ...(picking ? buttonVariants.disabled : null) }}
                   >
-                    {t('preorders.finishB')}
+                    {picking ? t('preorders.saving') : t('preorders.finishB')}
                   </button>
                 </>
               )}
