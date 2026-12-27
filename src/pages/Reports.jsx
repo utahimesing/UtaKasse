@@ -3,6 +3,7 @@ import db, { voidTransaction, setEventCashFloat } from '../db.js';
 import { getTaipeiDateKey } from '../lib/dateTaipei.js';
 import { useToast } from '../lib/useToast.js';
 import { t, tf } from '../i18n/t.js';
+import { boothEvents, eventOptionLabel, isOnlineEvent, sortEventsForSelect } from '../lib/events.js';
 import { isVoided } from '../lib/voidTx.js';
 import Toast from '../components/Toast.jsx';
 import Button from '../components/Button.jsx';
@@ -98,7 +99,7 @@ export default function Reports() {
     setProducts(prods);
     setCategories(cats);
     const active = evts.find((e) => e.status === 'active');
-    setSelectedEventId((prev) => prev ?? (active?.id ?? evts[0]?.id ?? null));
+    setSelectedEventId((prev) => prev ?? (active?.id ?? boothEvents(evts)[0]?.id ?? null));
   }
 
   useEffect(() => {
@@ -108,6 +109,7 @@ export default function Reports() {
 
   const selectedEvent = useMemo(() => events.find((e) => e.id === selectedEventId) ?? null, [events, selectedEventId]);
   const selectedEventIsArchived = !!selectedEvent?.archived;
+  const isOnline = isOnlineEvent(selectedEvent); // 電商銷售：沒有錢箱，主數字改成電商合計
 
   const txsForEvent = useMemo(() => {
     if (!selectedEventId) return transactions;
@@ -228,9 +230,9 @@ export default function Reports() {
             style={styles.select}
           >
             {events.length === 0 ? <option value="">{t('reports.noEvent')}</option> : null}
-            {events.map((e) => (
+            {sortEventsForSelect(events).map((e) => (
               <option key={e.id} value={e.id}>
-                {e.archived ? t('reports.archivedPrefix') : ''}{e.name}（{e.date}）
+                {e.archived ? t('reports.archivedPrefix') : ''}{eventOptionLabel(e)}
               </option>
             ))}
           </select>
@@ -258,8 +260,9 @@ export default function Reports() {
         <div style={{ marginTop: 22, ...styles.heroCard }}>
           <div style={styles.heroSticker} aria-hidden="true" />
           <div style={{ fontWeight: 800, fontSize: 20, color: ui.ink }}>{t('reports.todayTitle')}</div>
-          <div style={{ ...styles.caption, color: ui.ink, marginTop: 10 }}>✦ 今日現場實收合計・{selectedDateKey}</div>
-          <div style={styles.display}>NT${todayRealTotal}</div>
+          <div style={{ ...styles.caption, color: ui.ink, marginTop: 10 }}>✦ {isOnline ? tf('reports.onlineTotal', { n: onlineStoreCount }) : '今日現場實收合計'}・{selectedDateKey}</div>
+          <div style={styles.display}>NT${isOnline ? onlineStoreTotal : todayRealTotal}</div>
+          {isOnline ? null : (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
             <div style={{ ...styles.metricCard, padding: 12 }}>
               <div style={styles.caption}>商品銷售</div>
@@ -270,9 +273,11 @@ export default function Reports() {
               <div style={styles.metricValue}>NT${preorderBTotal}</div>
             </div>
           </div>
+          )}
         </div>
 
         {/* 收攤對帳：收款方式＋錢箱應有、商品出貨 */}
+        {isOnline ? null : (
         <div style={{ marginTop: 20 }}>
           <CashCard
             key={`${selectedEventId ?? ''}|${selectedDateKey}|${cashFloat ?? ''}`}
@@ -282,6 +287,7 @@ export default function Reports() {
             readOnly={!selectedEventId || selectedEventIsArchived}
           />
         </div>
+        )}
         <div style={{ marginTop: 20 }}>
           <ProductShippedCard model={closeout} />
         </div>
@@ -297,6 +303,7 @@ export default function Reports() {
         </div>
 
         {/* 參考數字：白色次要指標卡 */}
+        {isOnline ? null : (
         <div style={{ marginTop: 20, ...styles.metricCard }}>
           <div style={styles.caption}>── 以下為參考數字，不計入現場實收 ──</div>
           <div style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, borderBottom: `1px solid ${ui.lineSoft}`, paddingBottom: 8 }}>
@@ -318,6 +325,7 @@ export default function Reports() {
             <div style={{ fontWeight: 800, fontSize: 28, letterSpacing: '-0.02em' }}>NT${allTotal}</div>
           </div>
         </div>
+        )}
 
         <div style={{ marginTop: 22 }}>
           <div style={styles.label}>{t('reports.history')}</div>

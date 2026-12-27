@@ -22,7 +22,8 @@ function formatSavedAt(ms) {
   return `${getTaipeiDateKey(d)} ${getTaipeiTimeHMS(d).slice(0, 5)}`
 }
 
-export default function BackupRestore() {
+/** rescue：救援畫面用。資料可能已經壞掉，不提供雲端備份，避免蓋掉雲端那份好的 */
+export default function BackupRestore({ rescue = false }) {
   const [status, setStatus] = useState(null) // null | loading | success | error
   const [message, setMessage] = useState('')
   const [needReload, setNeedReload] = useState(false)
@@ -122,9 +123,11 @@ export default function BackupRestore() {
       {/* Google Drive */}
       <div style={caption}>Google Drive 備份</div>
       <div style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
-        <Button variant="primary" onClick={handleDriveBackup} disabled={busy}>
-          備份到 Google Drive
-        </Button>
+        {rescue ? null : (
+          <Button variant="primary" onClick={handleDriveBackup} disabled={busy}>
+            備份到 Google Drive
+          </Button>
+        )}
         <Button variant="success" onClick={handleDriveRestore} disabled={busy}>
           從 Google Drive 還原
         </Button>

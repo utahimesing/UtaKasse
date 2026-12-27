@@ -4,6 +4,7 @@ import Preorders from './pages/Preorders.jsx';
 import AdminProducts from './pages/AdminProducts.jsx';
 import Reports from './pages/Reports.jsx';
 import db from './db.js';
+import { buildReservations } from './lib/inventory.js';
 import { ensureSeedData } from './lib/seed.js';
 import { t } from './i18n/t.js';
 import { getTaipeiDateKey, getTaipeiNextMidnightMs } from './lib/dateTaipei.js';
@@ -149,11 +150,15 @@ export default function App() {
   const [seedReady, setSeedReady] = useState(false);
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [reservations, setReservations] = useState(() => new Map()); // 未取件預購保留的數量
   const [taipeiDayKey, setTaipeiDayKey] = useState(getTaipeiDateKey(new Date()));
 
   const refreshProducts = useCallback(async () => {
-    const p = await db.products.toArray();
+    const [p, preOrders, events] = await Promise.all([
+      db.products.toArray(), db.preOrders.toArray(), db.events.toArray(),
+    ]);
     setProducts(p);
+    setReservations(buildReservations(preOrders, events));
     const categoryRows = await db.categories.orderBy('sortOrder').toArray();
     const uniqueCategories = [
       { id: '全部', name: '全部' },
@@ -234,10 +239,10 @@ export default function App() {
           <div style={{ padding: 22, color: ui.muted, fontWeight: 700 }}>載入資料中…</div>
         ) : (
           <>
-            {activeTab === 'sales' ? <Sales key={`sales-${taipeiDayKey}`} products={products} categories={categories} refreshProducts={refreshProducts} /> : null}
+            {activeTab === 'sales' ? <Sales key={`sales-${taipeiDayKey}`} products={products} categories={categories} reservations={reservations} refreshProducts={refreshProducts} /> : null}
             {activeTab === 'preorders' ? <Preorders /> : null}
             {activeTab === 'reports' ? <Reports key={`reports-${taipeiDayKey}`} /> : null}
-            {activeTab === 'admin' ? <AdminProducts products={products} refreshProducts={refreshProducts} /> : null}
+            {activeTab === 'admin' ? <AdminProducts products={products} reservations={reservations} refreshProducts={refreshProducts} /> : null}
           </>
         )}
       </div>

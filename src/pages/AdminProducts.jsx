@@ -3,7 +3,7 @@ import { GripVertical } from 'lucide-react';
 import ProductCard from '../components/ProductCard.jsx';
 import db, { createUUID, normalizeStockInput } from '../db.js';
 import { fileToDataUrl, validateImageFile } from '../lib/image.js';
-import { t } from '../i18n/t.js';
+import { t, tf } from '../i18n/t.js';
 import { ensureSeedData } from '../lib/seed.js';
 import Toast from '../components/Toast.jsx';
 import { getString } from '../lib/strings.js';
@@ -11,7 +11,10 @@ import { useToast } from '../lib/useToast.js';
 import { buildCsvParseError, hasRequiredFields, parseCleanCsv, pickField, readCsvFileWithEncoding, withBom } from '../lib/csvImport.js';
 import { PRODUCT_COLOR_PRESETS as COLOR_PRESETS, ui, border, shadow, surface, buttonVariants } from '../lib/uiPalette.js';
 import BackupRestore from '../components/BackupRestore.jsx';
+import { boothEvents, isOnlineEvent, sortEventsForSelect } from '../lib/events.js';
+import { reservedQtyOf, withAvailability } from '../lib/inventory.js';
 import { clearSafetySnapshots } from '../lib/safetyBackup.js';
+import { safeImageSrc } from '../lib/imageSource.js';
 import Button from '../components/Button.jsx';
 import FilePickerButton from '../components/FilePickerButton.jsx';
 import SectionHeader from '../components/SectionHeader.jsx';
@@ -135,7 +138,7 @@ function compareProductSortOrder(a, b) {
   return String(a.name ?? '').localeCompare(String(b.name ?? ''), 'zh-Hant');
 }
 
-function DraggableProductGrid({ orderedProducts, onEdit, onReorder }) {
+function DraggableProductGrid({ orderedProducts, reservations, onEdit, onReorder }) {
   const [draggingId, setDraggingId] = useState(null);
   const [dragOverId, setDragOverId] = useState(null);
   const dragStateRef = useRef({ active: false, productId: null });
@@ -183,7 +186,6 @@ function DraggableProductGrid({ orderedProducts, onEdit, onReorder }) {
   return (
     <div style={styles.grid}>
       {orderedProducts.map((p) => {
-        const stock = typeof p.stock === 'number' ? p.stock : null;
         const isDragging = draggingId === p.id;
         const isDropTarget = dragOverId === p.id && draggingId !== p.id;
         return (
@@ -227,14 +229,8 @@ function DraggableProductGrid({ orderedProducts, onEdit, onReorder }) {
             </button>
             <div onClick={() => onEdit(p)} style={{ cursor: 'pointer' }}>
               <ProductCard
-                product={{
-                  ...p,
-                  stock,
-                  categoryIds: p.categoryIds ?? [],
-                  isNew: p.isNew,
-                  imageUrl: p.imageUrl ?? null,
-                  archived: p.archived,
-                }}
+                product={withAvailability(p, reservations)}
+                showBreakdown
                 cartQty={0}
                 onClick={() => onEdit(p)}
               />
@@ -246,7 +242,7 @@ function DraggableProductGrid({ orderedProducts, onEdit, onReorder }) {
   );
 }
 
-export default function AdminProducts({ products = [], refreshProducts }) {
+export default function AdminProducts({ products = [], reservations, refreshProducts }) {
   const [categories, setCategories] = useState([]);
   const [bonusRules, setBonusRules] = useState([]);
   const [ruleProducts, setRuleProducts] = useState([]);
@@ -856,6 +852,7 @@ export default function AdminProducts({ products = [], refreshProducts }) {
   }
 
   async function setActiveEvent(eventId) {
+    if (isOnlineEvent({ id: eventId })) return; // 電商銷售不能設成營業中
     const allEvents = await db.events.toArray();
     await Promise.all(
       allEvents.map((e) =>
@@ -871,28 +868,34 @@ export default function AdminProducts({ products = [], refreshProducts }) {
   async function archiveEvent(eventId) {
     const target = events.find((e) => e.id === eventId);
     if (!target) return;
-    const ok = window.confirm(`確定封存場次「${target.name}」？`);
+    if (isOnlineEvent(target)) return;
+    const pending = (await db.preOrders.where('eventId').equals(eventId).toArray())
+      .filter((po) => po.status === 'pending').length;
+    const ok = window.confirm(pending > 0
+      ? tf('admin.archiveEventPending', { name: target.name, n: pending })
+      : `確定封存場次「${target.name}」？`);
     if (!ok) return;
 
     await db.events.update(eventId, { archived: true, status: 'inactive' });
     const allEvents = await db.events.toArray();
     const activeNonArchived = allEvents.find((e) => e.status === 'active' && !e.archived);
     if (!activeNonArchived) {
-      const fallback = [...allEvents]
+      const fallback = boothEvents(allEvents)
         .filter((e) => !e.archived)
         .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0];
       if (fallback) await db.events.update(fallback.id, { status: 'active' });
     }
+    await refreshProducts?.(); // 封存後，那個場次的預購不再保留庫存
     await loadAll();
     toast.show('場次已封存');
   }
 
   function downloadTemplate() {
-    const header = ['name', 'price', 'stock', 'categories', 'color', 'isNew', 'imageUrl', 'archived'];
+    const header = ['name', 'price', 'stock', 'categories', 'color', 'isNew', 'archived'];
     const example = [
-      '範例商品1,100,10,類別A,#E8B4B0,false,,false',
-      '範例商品2,300,5,類別A;類別B,#8EBFAD,true,,false',
-      '範例商品3,500,,類別B,#C9A8F5,false,,false',
+      '範例商品1,100,10,類別A,#E8B4B0,false,false',
+      '範例商品2,300,5,類別A;類別B,#8EBFAD,true,false',
+      '範例商品3,500,,類別B,#C9A8F5,false,false',
     ];
     const csv = [header.join(','), ...example].join('\n');
     const blob = new Blob([withBom(csv)], { type: 'text/csv;charset=utf-8;' });
@@ -928,6 +931,7 @@ export default function AdminProducts({ products = [], refreshProducts }) {
     const upsertProducts = [];
     let updatedCount = 0;
     let createdCount = 0;
+    let skippedImages = 0;
 
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i] ?? {};
@@ -975,7 +979,9 @@ export default function AdminProducts({ products = [], refreshProducts }) {
 
       const existing = productByName.get(normalizedName) ?? null;
       const color = pickField(r, ['color']) || existing?.color || COLOR_PRESETS[0];
-      const imageUrl = pickField(r, ['imageUrl']) || existing?.imageUrl || null;
+      const csvImage = pickField(r, ['imageUrl']);
+      if (csvImage && !safeImageSrc(csvImage)) skippedImages += 1; // 外部網址不收，圖片只能在 App 內上傳
+      const imageUrl = safeImageSrc(csvImage) || existing?.imageUrl || null;
       const isNew = pickField(r, ['isNew']) === '' ? !!existing?.isNew : parseBool(pickField(r, ['isNew']));
       const archived = pickField(r, ['archived']) === '' ? !!existing?.archived : parseBool(pickField(r, ['archived']));
 
@@ -1003,11 +1009,12 @@ export default function AdminProducts({ products = [], refreshProducts }) {
     await refreshProducts?.();
     await loadAll();
 
+    const imageNote = skippedImages > 0 ? `；略過 ${skippedImages} 個圖片網址，請在 App 內上傳圖片` : '';
     if (importErrors.length > 0) {
-      toast.show(`匯入完成（新增 ${createdCount}、更新 ${updatedCount}；編碼: ${encoding}），但有錯誤：${importErrors[0]}`);
+      toast.show(`匯入完成（新增 ${createdCount}、更新 ${updatedCount}；編碼: ${encoding}${imageNote}），但有錯誤：${importErrors[0]}`);
       return;
     }
-    toast.show(`匯入完成（新增 ${createdCount}、更新 ${updatedCount}；編碼: ${encoding}）`);
+    toast.show(`匯入完成（新增 ${createdCount}、更新 ${updatedCount}；編碼: ${encoding}${imageNote}）`);
   }
 
   return (
@@ -1107,9 +1114,14 @@ export default function AdminProducts({ products = [], refreshProducts }) {
             </button>
           </div>
           <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
-            {events
+            {sortEventsForSelect(events)
               .filter((evt) => (showArchivedEvents ? !!evt.archived : !evt.archived))
-              .map((evt) => (
+              .map((evt) => (isOnlineEvent(evt) ? (
+              <div key={evt.id} style={{ ...styles.rowCard }}>
+                <div style={{ fontWeight: 800, color: ui.ink }}>{evt.name}</div>
+                <div style={{ fontWeight: 600, color: ui.muted, fontSize: 12, marginTop: 4, lineHeight: 1.5 }}>{t('admin.onlineEventHint')}</div>
+              </div>
+              ) : (
               <div key={evt.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', ...styles.rowCard }}>
                 <div>
                   <div style={{ fontWeight: 800, color: ui.ink }}>{evt.name}</div>
@@ -1146,7 +1158,7 @@ export default function AdminProducts({ products = [], refreshProducts }) {
                   ) : null}
                 </div>
               </div>
-            ))}
+            )))}
             {events.filter((evt) => (showArchivedEvents ? !!evt.archived : !evt.archived)).length === 0
               ? <EmptyState icon="📅" title={showArchivedEvents ? t('admin.noArchivedEvents') : t('admin.noEvents')} />
               : null}
@@ -1192,6 +1204,7 @@ export default function AdminProducts({ products = [], refreshProducts }) {
         </div>
         <DraggableProductGrid
           orderedProducts={orderedProducts}
+          reservations={reservations}
           onEdit={startEdit}
           onReorder={(fromId, toId) => reorderProducts(fromId, toId).catch((err) => console.error(err))}
         />
@@ -1231,8 +1244,8 @@ export default function AdminProducts({ products = [], refreshProducts }) {
                     flexShrink: 0,
                   }}
                 >
-                  {draft.imageUrl ? (
-                    <img src={draft.imageUrl} alt="preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  {safeImageSrc(draft.imageUrl) ? (
+                    <img src={safeImageSrc(draft.imageUrl)} alt="preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : (
                     <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, color: ui.muted }}>
                       {t('admin.tapUpload')}
@@ -1315,6 +1328,11 @@ export default function AdminProducts({ products = [], refreshProducts }) {
                     style={styles.input}
                     placeholder="（留空不限）"
                   />
+                  <div style={{ color: ui.muted, fontWeight: 600, fontSize: 12, marginTop: 6, lineHeight: 1.5 }}>
+                    {activeProductId && reservedQtyOf(activeProductId, reservations) > 0
+                      ? tf('admin.stockHintReserved', { n: reservedQtyOf(activeProductId, reservations) })
+                      : t('admin.stockHint')}
+                  </div>
                 </div>
               </div>
 

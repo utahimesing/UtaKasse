@@ -27,6 +27,7 @@ const base = {
   maxWidth: 'calc(100vw - 32px)',
   width: 'max-content',
   textAlign: 'center',
+  pointerEvents: 'none', // 收銀台的提醒會疊在結帳按鈕上，不能擋住點擊
 };
 
 export default function Toast({ message, visible, variant = 'info' }) {

@@ -5,12 +5,21 @@ import FilePickerButton from '../components/FilePickerButton.jsx';
 import NumpadDigits from '../components/NumpadDigits.jsx';
 import BundlePickerModal from '../components/BundlePickerModal.jsx';
 import Toast from '../components/Toast.jsx';
-import db, { createUUID, commitPreorderPickup } from '../db.js';
+import OrderFormSheet from '../components/OrderFormSheet.jsx';
+import OnlineSalesPanel from '../components/OnlineSalesPanel.jsx';
+import db, {
+  createUUID, commitPreorderPickup, savePreorder, cancelPreorder, restorePreorder, importPreorders,
+} from '../db.js';
+import { boothEvents } from '../lib/events.js';
+import {
+  availableOf, buildReservations, listOverbooked, orderItemToTxItem, withAvailability,
+} from '../lib/inventory.js';
+import { txStockUsage } from '../lib/voidTx.js';
 import { getTaipeiDateKey, getTaipeiTimeHMS } from '../lib/dateTaipei.js';
 import { pickDefaultPaymentId, quickCashOptions } from '../lib/cash.js';
 import { useToast } from '../lib/useToast.js';
 import { parsePreordersCsvText } from '../lib/csv.js';
-import { t } from '../i18n/t.js';
+import { t, tf } from '../i18n/t.js';
 import { getString } from '../lib/strings.js';
 import { readCsvFileWithEncoding, withBom } from '../lib/csvImport.js';
 import { escapeCsvCell } from '../lib/reporting.js';
@@ -38,7 +47,13 @@ const styles = {
     ...surface.card,
     padding: 16,
   },
-  // 預購單卡：待取件白底、已取件薄荷底＋淡化
+  // 頁面最上層切換：預購單／電商登記
+  viewTab: (active) => ({
+    flex: 1, minHeight: 48, borderRadius: 10, border: border.solid, cursor: 'pointer', fontFamily: 'inherit',
+    fontWeight: 800, fontSize: 16, color: ui.ink, background: active ? ui.orange : ui.white,
+    boxShadow: active ? shadow.sm : 'none',
+  }),
+  // 預購單卡：待取件白底、已取件／已取消薄荷底＋淡化
   preorderCard: (isPending) => ({
     ...surface.card,
     background: isPending ? ui.white : ui.mint,
@@ -69,6 +84,10 @@ const styles = {
     border: border.solidSm,
     background: isPending ? ui.apricot : ui.teal,
   }),
+  cancelledBadge: {
+    display: 'inline-block', fontSize: 12, fontWeight: 700, color: ui.muted,
+    padding: '4px 10px', borderRadius: 999, border: border.solidSm, background: ui.white,
+  },
   input: {
     width: '100%',
     boxSizing: 'border-box',
@@ -152,7 +171,10 @@ function isValidDexieKey(v) {
 }
 
 export default function Preorders() {
-  const [activeTab, setActiveTab] = useState('all'); // all | pending | done
+  const [view, setView] = useState('preorders'); // preorders | online
+  const [activeTab, setActiveTab] = useState('all'); // all | pending | done | cancelled
+  const [form, setForm] = useState(null); // null | { order: 要修改的單，或 null＝新增 }
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   const [events, setEvents] = useState([]);
   const [selectedEventId, setSelectedEventId] = useState(null);
@@ -163,6 +185,8 @@ export default function Preorders() {
   const [bonusRules, setBonusRules] = useState([]);
   const [paymentMethods, setPaymentMethods] = useState([]);
   const [preOrders, setPreOrders] = useState([]);
+  const [allPreOrders, setAllPreOrders] = useState([]); // 所有場次的單，算保留量用
+  const [allEvents, setAllEvents] = useState([]);
 
   const [importErrors, setImportErrors] = useState([]);
   const [importWarnings, setImportWarnings] = useState([]);
@@ -183,15 +207,25 @@ export default function Preorders() {
   const toast = useToast();
 
   const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
-  const getStock = useCallback((productId) => {
-    const p = productsById.get(productId);
-    return p ? p.stock : null;
-  }, [productsById]);
+  const reservations = useMemo(() => buildReservations(allPreOrders, allEvents), [allPreOrders, allEvents]);
+  const getStock = useCallback(
+    (productId) => availableOf(productsById.get(productId), reservations),
+    [productsById, reservations],
+  );
+  const overbooked = useMemo(() => listOverbooked(products, reservations), [products, reservations]);
+  const bookingEvent = useMemo(() => events.find((e) => e.status === 'active') ?? null, [events]);
 
   const activePreorder = useMemo(
     () => preOrders.find((p) => p.id === activePreorderId) ?? null,
     [preOrders, activePreorderId],
   );
+  // 這張單要給的數量，帳上庫存不夠的商品（仍可取件，但要提醒）
+  const pickupShort = useMemo(() => {
+    if (activePreorder?.status !== 'pending') return [];
+    return [...txStockUsage(activePreorder)]
+      .map(([id, need]) => ({ product: productsById.get(id), need }))
+      .filter(({ product, need }) => typeof product?.stock === 'number' && product.stock < need);
+  }, [activePreorder, productsById]);
   const selectedEvent = useMemo(
     () => events.find((e) => e.id === selectedEventId) ?? null,
     [events, selectedEventId],
@@ -216,7 +250,10 @@ export default function Preorders() {
   }
 
   async function loadAll() {
-    const evts = (await db.events.orderBy('createdAt').toArray()).filter((e) => !e.archived);
+    const everyEvent = await db.events.orderBy('createdAt').toArray();
+    setAllEvents(everyEvent);
+    setAllPreOrders(await db.preOrders.toArray());
+    const evts = boothEvents(everyEvent).filter((e) => !e.archived);
     setEvents(evts);
     setSelectedEventId((prev) => {
       if (prev && evts.some((e) => e.id === prev)) return prev;
@@ -241,19 +278,11 @@ export default function Preorders() {
     setPreorderReload((n) => n + 1);
   }
 
-  async function switchActiveEvent(eventId) {
+  // 只換這一頁看的場次，不會改「營業中」的場次（要改請到後台），避免現場銷售記到別場
+  function viewEvent(eventId) {
     if (!eventId) return;
     closePickup();
-    const evts = await db.events.toArray();
-    await Promise.all(
-      evts.map((e) =>
-        db.events.update(e.id, {
-          status: !e.archived && e.id === eventId ? 'active' : 'inactive',
-        }),
-      ),
-    );
     setSelectedEventId(eventId);
-    await loadAll();
   }
 
   useEffect(() => {
@@ -280,18 +309,21 @@ export default function Preorders() {
         ? preOrders.filter((o) => o.status === 'pending')
         : activeTab === 'done'
           ? preOrders.filter((o) => o.status === 'collected')
-          : preOrders;
+          : activeTab === 'cancelled'
+            ? preOrders.filter((o) => o.status === 'cancelled')
+            : preOrders;
 
     if (!q) return base;
     return base.filter((o) => {
       const name = String(o.buyerName ?? '').toLowerCase();
       const last5 = String(o.phoneLast5 ?? '');
-      return name.includes(q) || last5.includes(q);
+      return name.includes(q) || last5.includes(q) || String(o.orderId ?? '').toLowerCase().includes(q);
     });
   }, [activeTab, preOrders, searchQuery]);
 
   function openPickup(preOrder) {
     setActivePreorderId(preOrder.id);
+    setConfirmingCancel(false);
     setPickupCashInput('0');
     setAddOnOpen(false);
     setAddOnCart([]);
@@ -430,10 +462,17 @@ export default function Preorders() {
           qty: parseInt(item.qty, 10) || 0,
         })),
       }));
-      await Promise.all(list.map((g) => db.preOrders.add(g)));
+      const { fresh, same, changed } = await importPreorders(evt.id, list);
       await loadAll();
 
-      if (list.length > 0) {
+      if (changed.length > 0) {
+        const names = changed.map((o) => (o.orderId ? `${o.buyerName}（${o.orderId}）` : o.buyerName)).join('、');
+        setImportWarnings((prev) => [tf('preorders.importChanged', { n: changed.length, names }), ...prev]);
+      }
+      const skipped = same.length + changed.length;
+      if (skipped > 0) {
+        toast.show(tf('preorders.importSkipped', { added: fresh.length, skipped }));
+      } else if (fresh.length > 0) {
         toast.show(getString('A3', { encoding }));
       }
     } catch (e) {
@@ -444,6 +483,33 @@ export default function Preorders() {
     } finally {
       setImporting(false);
     }
+  }
+
+  /** 手動新增／修改預購單；失敗會丟出錯誤，由表單顯示 */
+  async function submitPreorder(values, { allowOver }) {
+    const evt = await getSelectedEventOrThrow();
+    const editing = form?.order ?? null;
+    await savePreorder({
+      ...(editing ?? { id: createUUID(), bankLast5: null }),
+      ...values,
+      orderId: values.orderId || null,
+      eventId: editing?.eventId ?? evt.id,
+    }, { allowOver });
+    setForm(null);
+    toast.show(editing ? t('preorders.updated') : t('preorders.added'), 'success');
+    await loadAll().catch((e) => console.error(e));
+  }
+
+  async function changePreorder(action, doneMsg) {
+    try {
+      await action(activePreorderId);
+      toast.show(doneMsg, 'success');
+      closePickup();
+    } catch (e) {
+      console.error(e);
+      toast.show(e instanceof Error ? e.message : '未知錯誤', 'error');
+    }
+    await loadAll().catch((e) => console.error(e));
   }
 
   /** 取件共用外殼：擋連點、存檔失敗要說明（以前失敗時畫面完全沒反應） */
@@ -483,12 +549,7 @@ export default function Preorders() {
       time: getTaipeiTimeHMS(new Date(createdAt)),
       type: 'preorder_pickup',
       preorderId: preOrder.id,
-      items: (preOrder.items ?? []).map((it) => ({
-        productId: it.productId,
-        productName: it.productName,
-        qty: it.qty,
-        unitPrice: it.unitPrice,
-      })),
+      items: (preOrder.items ?? []).map(orderItemToTxItem),
       subtotal: 0,
       payments: [{ methodId: null, methodName: '（已付清）', amount: 0, isCash: false }],
       depositAlreadyPaid: preOrder.depositPaid ?? 0,
@@ -516,13 +577,7 @@ export default function Preorders() {
     const taipeiDate = getTaipeiDateKey(new Date(createdAt));
     const time = getTaipeiTimeHMS(new Date(createdAt));
 
-    const preorderItems = preOrder.items ?? [];
-    const preorderTxItems = preorderItems.map((it) => ({
-      productId: it.productId,
-      productName: it.productName,
-      qty: it.qty,
-      unitPrice: it.unitPrice,
-    }));
+    const preorderTxItems = (preOrder.items ?? []).map(orderItemToTxItem);
 
     const addOnTxItems = (addOnCart ?? []).map(lineToTxItem);
 
@@ -585,6 +640,7 @@ export default function Preorders() {
 
   const preorderIsA = activePreorder && (activePreorder.balanceDue ?? 0) === 0;
   const preorderCollected = activePreorder?.status === 'collected';
+  const preorderCancelled = activePreorder?.status === 'cancelled';
 
   function downloadPreorderTemplate() {
     const header = ['event_name', 'order_id', 'buyer_name', 'phone_last5', 'item_name', 'item_qty', 'unit_price', 'total_price', 'paid_amount'];
@@ -605,6 +661,30 @@ export default function Preorders() {
 
   return (
     <div style={styles.page}>
+      <div style={{ display: 'flex', gap: 10, padding: '0 6px 18px 0' }}>
+        {[
+          { key: 'preorders', label: t('orders.viewPreorders') },
+          { key: 'online', label: t('orders.viewOnline') },
+        ].map((v) => (
+          <button key={v.key} type="button" aria-pressed={view === v.key} style={styles.viewTab(view === v.key)} onClick={() => setView(v.key)}>
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      {overbooked.length > 0 ? (
+        <div style={{ ...styles.card, margin: '0 6px 18px 0', background: ui.apricot }} role="alert">
+          <div style={{ fontWeight: 800 }}>{t('orders.overbookedTitle')}</div>
+          <div style={{ marginTop: 4, fontWeight: 600, fontSize: 13, lineHeight: 1.6 }}>
+            {overbooked.map((x) => tf('orders.overbookedItem', { name: x.name, n: x.short })).join('、')}
+          </div>
+        </div>
+      ) : null}
+
+      {view === 'online' ? (
+        <OnlineSalesPanel products={products} reservations={reservations} onChanged={loadAll} toast={toast} />
+      ) : (
+      <>
       <div
         style={{
           display: 'flex',
@@ -617,6 +697,7 @@ export default function Preorders() {
           { key: 'all', label: t('preorders.filters.all') },
           { key: 'pending', label: t('preorders.filters.pending') },
           { key: 'done', label: t('preorders.filters.done') },
+          { key: 'cancelled', label: t('preorders.filters.cancelled') },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -636,7 +717,7 @@ export default function Preorders() {
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 12 }}>
           <select
             value={selectedEventId ?? ''}
-            onChange={(e) => switchActiveEvent(e.target.value).catch((err) => console.error(err))}
+            onChange={(e) => viewEvent(e.target.value)}
             style={{ ...styles.input, flex: 1 }}
           >
             {events.length === 0 ? <option value="">{t('preorders.noEvent')}</option> : null}
@@ -661,6 +742,11 @@ export default function Preorders() {
             請至<br />後台新增
           </div>
         </div>
+        {selectedEvent && bookingEvent && bookingEvent.id !== selectedEvent.id ? (
+          <div style={{ ...styles.caption, marginTop: 8, lineHeight: 1.5 }}>
+            {tf('preorders.viewingOther', { name: bookingEvent.name })}
+          </div>
+        ) : null}
       </div>
 
       <div style={{ padding: '0 6px 22px 0' }}>
@@ -677,6 +763,9 @@ export default function Preorders() {
             style={styles.input}
           />
         </div>
+        <Button variant="primary" disabled={!selectedEventId} onClick={() => setForm({ order: null })} style={{ width: '100%', marginTop: 12 }}>
+          {t('preorders.addManual')}
+        </Button>
       </div>
 
       <div style={{ padding: '0 6px 0 0' }}>
@@ -740,13 +829,13 @@ export default function Preorders() {
                   <div>
                     <div style={{ fontWeight: 800, fontSize: 20, letterSpacing: '-0.01em' }}>{o.buyerName}</div>
                     <div style={{ ...styles.caption, marginTop: 4 }}>
-                      {t('preorders.orderLast5Label')} {o.phoneLast5}
+                      {[o.phoneLast5 ? `${t('preorders.orderLast5Label')} ${o.phoneLast5}` : '', o.orderId ? `#${o.orderId}` : ''].filter(Boolean).join('・')}
                     </div>
                   </div>
 
                   <div style={{ textAlign: 'right' }}>
-                    <span style={styles.statusBadge(isPending)}>
-                      {isPending ? t('preorders.status.pending') : t('preorders.status.done')}
+                    <span style={o.status === 'cancelled' ? styles.cancelledBadge : styles.statusBadge(isPending)}>
+                      {isPending ? t('preorders.status.pending') : o.status === 'cancelled' ? t('preorders.status.cancelled') : t('preorders.status.done')}
                     </span>
                     <div
                       style={{
@@ -756,7 +845,7 @@ export default function Preorders() {
                         fontSize: 13,
                       }}
                     >
-                      {isA ? t('preorders.paidA') : `${t('preorders.paidBPrefix')}${balanceDue}`}
+                      {o.status === 'cancelled' ? null : isA ? t('preorders.paidA') : `${t('preorders.paidBPrefix')}${balanceDue}`}
                     </div>
                   </div>
                 </div>
@@ -782,18 +871,37 @@ export default function Preorders() {
               </Button>
             </div>
 
-            <div style={{ marginTop: 16 }}>
+            <div style={{ marginTop: 16, position: 'relative', paddingRight: 90, minHeight: 48 }}>
+              {activePreorder.status === 'pending' ? (
+                <Button
+                  variant="secondary" size="sm" disabled={picking} style={{ position: 'absolute', top: 0, right: 4 }}
+                  onClick={() => { const order = activePreorder; closePickup(); setForm({ order }); }}
+                >
+                  {t('preorders.edit')}
+                </Button>
+              ) : null}
               <div style={{ fontWeight: 800, fontSize: 22, letterSpacing: '-0.01em' }}>{activePreorder.buyerName}</div>
               <div style={{ ...styles.caption, marginTop: 4 }}>
-                {t('preorders.panelLast5Label')} {activePreorder.phoneLast5}
+                {[activePreorder.phoneLast5 ? `${t('preorders.panelLast5Label')} ${activePreorder.phoneLast5}` : '', activePreorder.orderId ? `#${activePreorder.orderId}` : ''].filter(Boolean).join('・')}
               </div>
+              {activePreorder.note ? <div style={{ ...styles.caption, marginTop: 4 }}>{activePreorder.note}</div> : null}
             </div>
 
+            {pickupShort.length > 0 ? (
+              <div style={{ ...styles.card, boxShadow: 'none', padding: 12, marginTop: 14, background: ui.apricot, fontWeight: 700, fontSize: 13, lineHeight: 1.6 }} role="alert">
+                {pickupShort.map(({ product, need }) => (
+                  <div key={product.id}>{tf('preorders.pickupShort', { name: product.name, stock: product.stock, need })}</div>
+                ))}
+              </div>
+            ) : null}
+
             <div style={{ marginTop: 14, ...styles.card, boxShadow: shadow.sm }}>
-              {preorderCollected ? (
-                // 已取件：只能看內容，不能再取一次
+              {preorderCollected || preorderCancelled ? (
+                // 已取件、已取消：只能看內容，不能再取一次
                 <>
-                  <span style={styles.statusBadge(false)}>{t('preorders.status.done')}</span>
+                  <span style={preorderCancelled ? styles.cancelledBadge : styles.statusBadge(false)}>
+                    {preorderCancelled ? t('preorders.status.cancelled') : t('preorders.status.done')}
+                  </span>
                   <div style={{ marginTop: 10 }}>
                     {(activePreorder.items ?? []).map((it, idx) => (
                       <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '10px 0', borderBottom: `1px solid ${ui.lineSoft}` }}>
@@ -805,8 +913,13 @@ export default function Preorders() {
                     ))}
                   </div>
                   <div style={{ ...styles.caption, marginTop: 12, lineHeight: 1.6 }}>
-                    {t('preorders.collectedHint')}
+                    {preorderCancelled ? t('preorders.cancelledHint') : t('preorders.collectedHint')}
                   </div>
+                  {preorderCancelled ? (
+                    <Button variant="secondary" style={{ width: '100%', marginTop: 12 }} onClick={() => changePreorder(restorePreorder, t('preorders.restored'))}>
+                      {t('preorders.restore')}
+                    </Button>
+                  ) : null}
                 </>
               ) : preorderIsA ? (
                 <>
@@ -884,7 +997,7 @@ export default function Preorders() {
                         {products.map((p) => (
                           <ProductCard
                             key={p.id}
-                            product={p}
+                            product={withAvailability(p, reservations)}
                             cartQty={qtyOfProductInCart(addOnCart, p.id)}
                             onClick={() => addOnToCart(p)}
                           />
@@ -994,8 +1107,41 @@ export default function Preorders() {
                 </>
               )}
             </div>
+
+            {activePreorder.status === 'pending' ? (
+              confirmingCancel ? (
+                <div style={{ ...styles.card, boxShadow: shadow.sm, marginTop: 16, background: ui.apricot }}>
+                  <div style={{ fontWeight: 800 }}>{tf('preorders.cancelTitle', { name: activePreorder.buyerName })}</div>
+                  <div style={{ marginTop: 6, fontWeight: 600, fontSize: 13, lineHeight: 1.6 }}>
+                    {t('preorders.cancelEffect')}
+                    {(activePreorder.depositPaid ?? 0) > 0 ? <><br />{tf('preorders.cancelRefund', { amount: activePreorder.depositPaid })}</> : null}
+                  </div>
+                  <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+                    <Button variant="secondary" style={{ flex: 1 }} onClick={() => setConfirmingCancel(false)}>{t('void.back')}</Button>
+                    <Button variant="destructiveFilled" style={{ flex: 1 }} onClick={() => changePreorder(cancelPreorder, t('preorders.cancelled'))}>{t('preorders.cancelConfirm')}</Button>
+                  </div>
+                </div>
+              ) : (
+                <Button variant="destructive" style={{ width: '100%', marginTop: 16 }} disabled={picking} onClick={() => setConfirmingCancel(true)}>
+                  {t('preorders.cancel')}
+                </Button>
+              )
+            ) : null}
           </div>
         </div>
+      ) : null}
+      </>
+      )}
+      {form ? (
+        <OrderFormSheet
+          mode="preorder"
+          initial={form.order}
+          today={getTaipeiDateKey(new Date())}
+          products={products}
+          reservations={buildReservations(allPreOrders, allEvents, { excludeId: form.order?.id })}
+          onSubmit={submitPreorder}
+          onClose={() => setForm(null)}
+        />
       ) : null}
       {bundlePicking ? (
         <BundlePickerModal

@@ -10,6 +10,7 @@ import { remainingStock } from '../lib/cart.js';
  * - 每欄選滿打 ✅，全部選滿「加入購物車」才能按
  * - 固定內容物（欄位只有 1 個可選商品）自動選好
  * - 庫存合併檢查：單賣行、購物車裡其他套組、這個視窗內其他欄位選的，全部合併計算
+ * - allowOver（訂單表單用）：訂單已經成立，賣完也要能選，由表單提醒超量
  */
 const S = {
   scrim: { position: 'fixed', inset: 0, zIndex: 9990, ...surface.overlay, display: 'flex', alignItems: 'flex-end' },
@@ -47,7 +48,7 @@ function initialPicks(slots, poolOf) {
   return picks;
 }
 
-export default function BundlePickerModal({ product, products, cart, getStock, onConfirm, onClose }) {
+export default function BundlePickerModal({ product, products, cart, getStock, onConfirm, onClose, allowOver = false }) {
   const slots = useMemo(() => (Array.isArray(product?.bundleSlots) ? product.bundleSlots : []), [product]);
   const productsById = useMemo(() => new Map((products ?? []).map((p) => [p.id, p])), [products]);
 
@@ -67,7 +68,7 @@ export default function BundlePickerModal({ product, products, cart, getStock, o
   }, [picks]);
 
   const bundleRemaining = remainingStock(product.id, cart, getStock);
-  const bundleSoldOut = typeof bundleRemaining === 'number' && bundleRemaining < 1;
+  const bundleSoldOut = !allowOver && typeof bundleRemaining === 'number' && bundleRemaining < 1;
 
   const countInSlot = (slotId) => Object.values(picks[slotId] ?? {}).reduce((s, n) => s + n, 0);
   const allFilled = slots.length > 0 && slots.every((s) => countInSlot(s.id) >= Math.max(1, s.pickQty ?? 1));
@@ -80,7 +81,7 @@ export default function BundlePickerModal({ product, products, cart, getStock, o
     const need = Math.max(1, slot.pickQty ?? 1);
     if (countInSlot(slot.id) >= need) return;
     const rem = remainingFor(pid);
-    if (typeof rem === 'number' && rem < 1) return;
+    if (!allowOver && typeof rem === 'number' && rem < 1) return;
     const cur = picks[slot.id]?.[pid] ?? 0;
     if (cur >= 1 && slot.allowDuplicate === false) return;
     setPicks((prev) => ({ ...prev, [slot.id]: { ...(prev[slot.id] ?? {}), [pid]: cur + 1 } }));
@@ -142,7 +143,7 @@ export default function BundlePickerModal({ product, products, cart, getStock, o
                   {pool.map((p) => {
                     const cnt = picks[slot.id]?.[p.id] ?? 0;
                     const rem = remainingFor(p.id);
-                    const soldOut = typeof rem === 'number' && rem < 1 && cnt === 0;
+                    const soldOut = !allowOver && typeof rem === 'number' && rem < 1 && cnt === 0;
                     const state = cnt > 0 ? 'picked' : soldOut ? 'disabled' : 'idle';
                     return (
                       <div key={p.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>

@@ -8,11 +8,16 @@
  *     'product' → 'combo' + rewardType 'gift'（行為不變：只提醒，不改金額）
  *     新增 'bundle'（套組活動）與 products.type / bundleSlots
  *
+ * - DB v6（App v1.2.0）：庫存連動
+ *     events 加入固定的「電商銷售」；preOrders.status 多一種 'cancelled'（已取消）
+ *
  * 函式名沿用需求單的 migrateBonusRuleV3toV4：它負責把「v5 以前」的規則轉成新格式。
  */
 
-export const CURRENT_BACKUP_VERSION = 5;
-export const SUPPORTED_BACKUP_VERSIONS = [3, 4, 5];
+import { withOnlineEvent } from './events.js';
+
+export const CURRENT_BACKUP_VERSION = 6;
+export const SUPPORTED_BACKUP_VERSIONS = [3, 4, 5, 6];
 
 function makeSlotId(ruleId) {
   return `slot-${ruleId ?? 'legacy'}-1`;
@@ -64,13 +69,14 @@ export function normalizeProductV5(product) {
 }
 
 /**
- * 把整份備份（v3／v4／v5）轉成 v5。不會改到傳入的物件。
+ * 把整份備份（v3～v6）轉成 v6。不會改到傳入的物件。
  */
 export function migrateBackupPayload(data) {
   if (!data || typeof data !== 'object') return data;
   return {
     ...data,
     version: CURRENT_BACKUP_VERSION,
+    events: withOnlineEvent(data.events),
     products: (data.products ?? []).map(normalizeProductV5),
     bonusRules: (data.bonusRules ?? []).map(migrateBonusRuleV3toV4),
   };

@@ -12,17 +12,19 @@ export function useToast(duration = 2000) {
   const [message, setMessage] = useState('');
   const [variant, setVariant] = useState('info');
   const [visible, setVisible] = useState(false);
+  const [shownCount, setShownCount] = useState(0); // 每次 show 都重新計時，避免前一則的計時器把新的提早關掉
 
   useEffect(() => {
     if (!visible) return;
     const tmr = setTimeout(() => setVisible(false), duration);
     return () => clearTimeout(tmr);
-  }, [visible, duration]);
+  }, [visible, duration, shownCount]);
 
   function show(msg, nextVariant = 'info') {
     setMessage(msg);
     setVariant(nextVariant);
     setVisible(true);
+    setShownCount((n) => n + 1);
   }
 
   return { message, visible, variant, show };

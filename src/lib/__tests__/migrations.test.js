@@ -40,7 +40,7 @@ describe('migrateBonusRuleV3toV4', () => {
 });
 
 describe('migrateBackupPayload', () => {
-  it('v3 備份 → v5：version 改 5、規則轉換、products 補 type', () => {
+  it('v3 備份 → v6：version 改 6、規則轉換、products 補 type', () => {
     const v3 = {
       version: 3,
       exportedAt: '2026-01-01T00:00:00.000Z',
@@ -49,7 +49,8 @@ describe('migrateBackupPayload', () => {
       transactions: [{ id: 't1', subtotal: 100, bonusesTriggered: [] }],
     };
     const out = migrateBackupPayload(v3);
-    expect(out.version).toBe(5);
+    expect(out.version).toBe(6);
+    expect(out.events).toMatchObject([{ id: 'evt-online', status: 'inactive' }]); // 補上電商銷售
     expect(out.products[0].type).toBe('single');
     expect(out.bonusRules[0].triggerType).toBe('combo');
     expect(out.bonusRules[0].rewardType).toBe('gift');
