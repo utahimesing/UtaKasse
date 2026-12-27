@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { escapeCsvCell, buildTransactionsCsvText } from '../reporting.js';
 import { buildXlsxArrayBuffer } from '../exportXlsx.js';
+import { buildSalesReport } from '../salesReport.js';
 
 const evil = '=HYPERLINK("http://evil.example","點我")';
 
@@ -31,16 +32,16 @@ describe('CSV 公式注入（CSV injection）', () => {
 });
 
 describe('Excel 匯出不會產生公式', () => {
-  it('備註是 =HYPERLINK(...) 時存成純文字，沒有公式', async () => {
+  it('備註、商品名、場次名是 =HYPERLINK(...) 時存成純文字；公式只有合計列的 SUBTOTAL', async () => {
     const XLSX = await import('xlsx');
     const tx = { id: 'x', receiptNo: 'R1', date: 'D', createdAt: 1, type: 'sale', subtotal: 100,
       payments: [{ methodName: '現金', isCash: true }], items: [{ productId: 'p', productName: evil, qty: 1, unitPrice: 100 }], note: evil };
-    const buf = await buildXlsxArrayBuffer({ dateKey: 'D', transactions: [tx], products: [], categories: [] });
+    const buf = await buildXlsxArrayBuffer(buildSalesReport({ period: 'D', transactions: [tx] }), { eventName: evil, splitByCategory: true });
     const wb = XLSX.read(buf, { type: 'array', cellFormula: true });
     for (const name of wb.SheetNames) {
       for (const [addr, cell] of Object.entries(wb.Sheets[name])) {
         if (addr.startsWith('!')) continue;
-        expect(cell.f, `${name}!${addr}`).toBeUndefined();
+        if (cell.f) expect(cell.f, `${name}!${addr}`).toMatch(/^SUBTOTAL\(109,[A-Z]2:[A-Z]\d+\)$/);
       }
     }
   });

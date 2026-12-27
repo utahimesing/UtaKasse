@@ -3,12 +3,11 @@
  *
  * 作廢＝軟刪除：交易紀錄保留，只加上
  *   voided: true, voidedAt: epoch ms, voidReason: 字串
- * 營收、SUMMARY、CSV 一律不計入；Excel 流水帳保留一列標「作廢」，數量與金額為 0。
+ * 報表和 Excel 的數字一律不計入；Excel「銷售明細」最下面另外列出。
  * 實際寫入資料庫的動作在 db.js 的 voidTransaction()。
  */
 import { perUnitUsage } from './cart.js';
 
-export const VOID_KIND = '作廢';
 export const VOID_REASON_PRESETS = ['結錯帳', '客人退款'];
 export const VOID_REASON_MAX = 100;
 

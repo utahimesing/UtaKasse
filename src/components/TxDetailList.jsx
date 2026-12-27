@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { t, tf } from '../i18n/t.js';
 import { ui, border, shadow, surface } from '../lib/uiPalette.js';
-import { calcTxKind, getTxPaymentLabel } from '../lib/reporting.js';
+import { channelLabel, paymentText } from '../lib/salesReport.js';
 import { describeTxItems, describeTxActivities, txDiscountTotal } from '../lib/reportModel.js';
 import { isVoided, VOID_REASON_PRESETS, VOID_REASON_MAX } from '../lib/voidTx.js';
 import { getTaipeiTimeHMS } from '../lib/dateTaipei.js';
 import Button from './Button.jsx';
 
 /**
- * 報表頁「本日交易明細」：可收合，最新的在最上面。
+ * 報表頁「交易明細」：可收合，最新的在最上面。傳進來的 transactions 已經是選定期間的。
  * v1.1.1：每筆可「作廢」（兩段確認：按作廢 → 確定作廢）；作廢的保留顯示、加刪除線。
  * readOnly（封存場次）時不顯示作廢按鈕。
  */
@@ -43,14 +43,13 @@ const S = {
   },
 };
 
-export default function TxDetailList({ transactions, dateKey, onVoid, readOnly = false }) {
+export default function TxDetailList({ transactions, showDate = false, onVoid, readOnly = false }) {
   const [open, setOpen] = useState(false);
   const [confirmingId, setConfirmingId] = useState(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const txs = (transactions ?? [])
-    .filter((tx) => tx.date === dateKey)
+  const txs = [...(transactions ?? [])]
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
   const voidedCount = txs.filter(isVoided).length;
   const canVoid = !readOnly && typeof onVoid === 'function';
@@ -96,8 +95,8 @@ export default function TxDetailList({ transactions, dateKey, onVoid, readOnly =
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
                     <div style={{ fontWeight: 800, fontSize: 15 }}>
                       <span style={voided ? S.strike : null}>#{tx.receiptNo ?? '—'}</span>
-                      <span style={{ ...S.caption, marginLeft: 8 }}>{tx.time ?? ''}</span>
-                      <span style={{ ...S.kind, marginLeft: 8 }}>{calcTxKind(tx)}</span>
+                      <span style={{ ...S.caption, marginLeft: 8 }}>{showDate ? `${String(tx.date).slice(5)} ${String(tx.time ?? '').slice(0, 5)}` : tx.time ?? ''}</span>
+                      <span style={{ ...S.kind, marginLeft: 8 }}>{channelLabel(tx)}</span>
                       {voided ? <span style={{ ...S.voidBadge, marginLeft: 6 }}>{t('void.badge')}</span> : null}
                     </div>
                     <div style={{ fontWeight: 800, fontSize: 17, ...(voided ? S.strike : null) }}>NT${tx.subtotal ?? 0}</div>
@@ -111,7 +110,7 @@ export default function TxDetailList({ transactions, dateKey, onVoid, readOnly =
                   ) : null}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 4 }}>
                     <div style={S.caption}>
-                      {getTxPaymentLabel(tx)}{tx.note ? `・${tx.note}` : ''}
+                      {paymentText(tx)}{tx.note ? `・${tx.note}` : ''}
                     </div>
                     {canVoid && !voided && !confirming ? (
                       <button type="button" style={S.voidBtn} onClick={() => startVoid(tx.id)}>{t('void.button')}</button>
@@ -159,7 +158,7 @@ function VoidPanel({ tx, reason, setReason, busy, onBack, onConfirm }) {
       </ul>
       {amount > 0 ? (
         <div style={{ marginTop: 8, fontWeight: 800, fontSize: 14 }}>
-          💰 {tf('void.refundHint', { amount, method: getTxPaymentLabel(tx) || '—' })}
+          💰 {tf('void.refundHint', { amount, method: tx.payments?.[0]?.methodName || '—' })}
         </div>
       ) : null}
       <div style={{ marginTop: 10, fontWeight: 800, fontSize: 13 }}>{t('void.reasonLabel')}</div>

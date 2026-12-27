@@ -3,20 +3,18 @@ import db, { voidTransaction, setEventCashFloat } from '../db.js';
 import { getTaipeiDateKey } from '../lib/dateTaipei.js';
 import { useToast } from '../lib/useToast.js';
 import { t, tf } from '../i18n/t.js';
-import { boothEvents, eventOptionLabel, isOnlineEvent, sortEventsForSelect } from '../lib/events.js';
+import { boothEvents, eventOptionLabel, isOnlineEvent, ONLINE_EVENT_ID, sortEventsForSelect } from '../lib/events.js';
 import { isVoided } from '../lib/voidTx.js';
+import { buildSalesReport } from '../lib/salesReport.js';
+import {
+  PERIOD_ALL, dateKeysOf, inPeriod, isSingleDay, onlineTxsForPeriod, periodChoices, periodLabel, resolvePeriod,
+} from '../lib/period.js';
+import { buildRevenueCsvForEventDate, downloadCsvFiles } from '../lib/reporting.js';
+import { exportSalesXlsx } from '../lib/exportXlsx.js';
 import Toast from '../components/Toast.jsx';
 import Button from '../components/Button.jsx';
 import TxDetailList from '../components/TxDetailList.jsx';
-import { CashCard, ProductShippedCard } from '../components/CloseoutCards.jsx';
-import { buildCloseoutModel } from '../lib/reportModel.js';
-import {
-  buildRevenueCsvForEventDate,
-  downloadCsvFiles,
-  calcTodayRevenueSummaryForEventDate,
-  calcTxKind,
-} from '../lib/reporting.js';
-import { exportSalesXlsx } from '../lib/exportXlsx.js';
+import { CashCard, ProductStatsCard } from '../components/CloseoutCards.jsx';
 import { ui, border, shadow, surface } from '../lib/uiPalette.js';
 import { Download } from 'lucide-react';
 
@@ -24,10 +22,10 @@ const styles = {
   h1: { fontWeight: 800, fontSize: 28, color: ui.ink, letterSpacing: '-0.01em', lineHeight: 1.1 },
   h1Bar: { width: 48, height: 6, background: ui.orange, border: border.solidSm, marginTop: 8 },
   caption: { color: ui.muted, fontWeight: 600, fontSize: 12 },
-  label: { fontWeight: 800, fontSize: 14, color: ui.ink },
+  label: { display: 'block', fontWeight: 800, fontSize: 14, color: ui.ink },
   select: {
     width: '100%',
-    marginTop: 10,
+    marginTop: 8,
     borderRadius: 10,
     padding: '12px 14px',
     minHeight: 44,
@@ -37,38 +35,28 @@ const styles = {
     fontSize: 15,
     color: ui.ink,
     boxSizing: 'border-box',
+    fontFamily: 'inherit',
   },
-  // 總營收：橘色色塊卡片＋ Display 字級
-  heroCard: {
-    ...surface.card,
-    background: ui.orange,
-    padding: 16,
-    position: 'relative',
-    overflow: 'hidden',
+  archived: {
+    marginTop: 10, display: 'inline-flex', alignItems: 'center', borderRadius: 999, padding: '6px 10px',
+    border: border.solidSm, backgroundColor: ui.mint, color: ui.ink, fontSize: 12, fontWeight: 700,
   },
-  // 報表頁頂部裝飾 sticker（青綠星爆，偏右上）
-  heroSticker: {
-    position: 'absolute', top: -10, right: -6,
-    width: 64, height: 64,
-    background: ui.teal,
-    clipPath: 'polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)',
-    pointerEvents: 'none',
-  },
+  // 主數字：橘色色塊卡片＋ Display 字級
+  heroCard: { ...surface.card, background: ui.orange, padding: 16 },
   display: { fontSize: 40, fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1, color: ui.ink, marginTop: 6, wordBreak: 'break-all' },
-  metricCard: { ...surface.card, boxShadow: shadow.sm, padding: 16 },
+  card: { ...surface.card, boxShadow: shadow.sm, padding: 16 },
+  cardTitle: { fontWeight: 800, fontSize: 18, color: ui.ink },
   metricValue: { fontSize: 22, fontWeight: 800, color: ui.ink, letterSpacing: '-0.01em', marginTop: 4 },
-  dateBtn: (active) => ({
-    width: '100%',
-    textAlign: 'left',
-    borderRadius: 10,
-    padding: '12px 14px',
-    minHeight: 44,
-    border: border.solidSm,
-    background: active ? ui.apricot : ui.white,
-    color: ui.ink,
-    cursor: 'pointer',
-    boxShadow: active ? shadow.sm : 'none',
-  }),
+  moneyRow: {
+    display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8,
+    padding: '8px 0', borderBottom: `1px solid ${ui.lineSoft}`,
+  },
+  dayBtn: {
+    width: '100%', textAlign: 'left', padding: '10px 0', minHeight: 44, border: 'none',
+    borderBottom: `1px solid ${ui.lineSoft}`, background: 'transparent', color: ui.ink, cursor: 'pointer', fontFamily: 'inherit',
+  },
+  check: { display: 'flex', alignItems: 'center', gap: 12, minHeight: 44, marginTop: 10, cursor: 'pointer' },
+  checkbox: { width: 22, height: 22, flexShrink: 0, accentColor: ui.ink, margin: 0 },
   csvLink: {
     display: 'block', width: '100%', marginTop: 10, minHeight: 44,
     background: 'transparent', border: 'none', color: ui.muted,
@@ -76,13 +64,43 @@ const styles = {
   },
 };
 
+function CheckRow({ checked, onChange, label, hint }) {
+  return (
+    <label style={styles.check}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={styles.checkbox} />
+      <span>
+        <span style={{ fontWeight: 700, fontSize: 14 }}>{label}</span>
+        <span style={{ ...styles.caption, display: 'block' }}>{hint}</span>
+      </span>
+    </label>
+  );
+}
+
+function MoneyRow({ label, amount, count }) {
+  return (
+    <div style={styles.moneyRow}>
+      <div>
+        <span style={{ fontWeight: 700, fontSize: 15 }}>{label}</span>
+        <span style={{ ...styles.caption, marginLeft: 6 }}>{tf('closeout.count', { n: count })}</span>
+      </div>
+      <div style={{ fontWeight: 800, fontSize: 17, whiteSpace: 'nowrap' }}>NT${amount}</div>
+    </div>
+  );
+}
+
+function errorText(e) {
+  return e instanceof Error ? e.message : '未知錯誤';
+}
+
 export default function Reports() {
   const [transactions, setTransactions] = useState([]);
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [events, setEvents] = useState([]);
   const [selectedEventId, setSelectedEventId] = useState(null);
-  const [pickedDateKey, setPickedDateKey] = useState(null); // null = 自動（今天或最新一天）
+  const [pickedPeriod, setPickedPeriod] = useState(null); // null = 自動（今天或最新一天）
+  const [includeOnline, setIncludeOnline] = useState(false);
+  const [splitByCategory, setSplitByCategory] = useState(false);
   const [exporting, setExporting] = useState(false);
 
   const toast = useToast();
@@ -108,89 +126,67 @@ export default function Reports() {
   }, []);
 
   const selectedEvent = useMemo(() => events.find((e) => e.id === selectedEventId) ?? null, [events, selectedEventId]);
-  const selectedEventIsArchived = !!selectedEvent?.archived;
+  const readOnly = !!selectedEvent?.archived;
   const isOnline = isOnlineEvent(selectedEvent); // 電商銷售：沒有錢箱，主數字改成電商合計
 
-  const txsForEvent = useMemo(() => {
-    if (!selectedEventId) return transactions;
-    return transactions.filter((t) => t.eventId === selectedEventId);
-  }, [transactions, selectedEventId]);
-
-  const dateKeys = useMemo(() => {
-    const keys = Array.from(new Set(txsForEvent.map((t) => t.date).filter(Boolean)));
-    keys.sort((a, b) => (a < b ? 1 : -1));
-    return keys;
-  }, [txsForEvent]);
-
-  // 選定日期：使用者點過就用那一天（若還存在）；否則今天；今天沒交易就用最新一天。
-  // 在 render 時算出來，不用 effect 裡 setState，不會有收斂問題。
-  const selectedDateKey = useMemo(() => {
-    const today = getTaipeiDateKey(new Date());
-    if (pickedDateKey && dateKeys.includes(pickedDateKey)) return pickedDateKey;
-    if (dateKeys.length === 0 || dateKeys.includes(today)) return today;
-    return dateKeys[0];
-  }, [pickedDateKey, dateKeys]);
-
-  const txsForSelected = useMemo(() => {
-    return txsForEvent.filter((t) => t.date === selectedDateKey);
-  }, [txsForEvent, selectedDateKey]);
-
-  const {
-    saleTotal,
-    preorderBTotal,
-    todayRealTotal,
-    preorderARefTotal,
-    preorderARefCount,
-    onlineStoreTotal,
-    onlineStoreCount,
-    allTotal,
-  } = useMemo(
-    () => calcTodayRevenueSummaryForEventDate({ dateKey: selectedDateKey, transactions: txsForEvent }),
-    [selectedDateKey, txsForEvent],
+  const eventTxs = useMemo(
+    () => (selectedEventId ? transactions.filter((tx) => tx.eventId === selectedEventId) : transactions),
+    [transactions, selectedEventId],
   );
+  const dateKeys = useMemo(() => dateKeysOf(eventTxs), [eventTxs]);
+  const choices = useMemo(() => periodChoices(dateKeys, { withMonths: isOnline }), [dateKeys, isOnline]);
+  // 在 render 時算出來，不用 effect 裡 setState，不會有收斂問題
+  const period = resolvePeriod(pickedPeriod, choices, dateKeys, getTaipeiDateKey(new Date()));
+  const singleDay = isSingleDay(period);
 
-  const closeout = useMemo(
-    () => buildCloseoutModel({ dateKey: selectedDateKey, transactions: txsForEvent, products, categories }),
-    [selectedDateKey, txsForEvent, products, categories],
+  const onlineTxs = useMemo(() => {
+    if (isOnline || !selectedEventId) return [];
+    return onlineTxsForPeriod(transactions.filter((tx) => tx.eventId === ONLINE_EVENT_ID), period, dateKeys);
+  }, [transactions, isOnline, selectedEventId, period, dateKeys]);
+  const onlineCount = onlineTxs.filter((tx) => !isVoided(tx)).length;
+  const withOnline = includeOnline && onlineCount > 0;
+
+  const report = useMemo(
+    () => buildSalesReport({ period, transactions: withOnline ? [...eventTxs, ...onlineTxs] : eventTxs, products, categories }),
+    [period, withOnline, eventTxs, onlineTxs, products, categories],
   );
-  const cashFloat = selectedEvent?.cashFloats?.[selectedDateKey] ?? null;
+  const { onsite, offsite } = report;
+  const cashFloat = selectedEvent?.cashFloats?.[period] ?? null;
 
   async function onSaveCashFloat(amount) {
-    if (!selectedEventId || selectedEventIsArchived) return;
+    if (!selectedEventId || readOnly || !singleDay) return;
     try {
-      await setEventCashFloat(selectedEventId, selectedDateKey, amount);
+      await setEventCashFloat(selectedEventId, period, amount);
       toast.show(t('closeout.floatSaved'), 'success');
       await loadData();
     } catch (e) {
       console.error(e);
-      toast.show(`${t('closeout.floatFailed')}：${e instanceof Error ? e.message : '未知錯誤'}`, 'error');
+      toast.show(`${t('closeout.floatFailed')}：${errorText(e)}`, 'error');
     }
   }
 
-  const canExport = txsForSelected.length > 0 && !exporting;
+  const canExport = report.txs.length > 0 && !exporting;
 
   async function onExportXlsx() {
     if (!canExport) return;
     setExporting(true);
     try {
-      const filename = await exportSalesXlsx({
-        eventName: selectedEvent?.name,
-        dateKey: selectedDateKey,
-        transactions: txsForEvent,
-        products,
-        categories,
-      });
-      toast.show(filename, 'success');
+      toast.show(await exportSalesXlsx(report, { eventName: selectedEvent?.name, categories, splitByCategory }), 'success');
     } catch (e) {
       console.error(e);
-      toast.show(`${t('reports.exportFailed')}：${e instanceof Error ? e.message : '未知錯誤'}`, 'error');
+      toast.show(`${t('reports.exportFailed')}：${errorText(e)}`, 'error');
     } finally {
       setExporting(false);
     }
   }
 
+  function onExportCsv() {
+    const { files } = buildRevenueCsvForEventDate({ eventName: selectedEvent?.name, dateKey: period, transactions: report.txs });
+    downloadCsvFiles(files).catch((e) => console.error(e));
+  }
+
   async function onVoidTx(tx, reason) {
-    if (selectedEventIsArchived) {
+    if (readOnly) {
       toast.show(t('void.readOnly'), 'error');
       return;
     }
@@ -199,155 +195,128 @@ export default function Reports() {
       toast.show(preorderReset ? t('void.donePreorder') : tf('void.done', { no: tx.receiptNo ?? '—' }), 'success');
     } catch (e) {
       console.error(e);
-      toast.show(`${t('void.failed')}：${e instanceof Error ? e.message : '未知錯誤'}`, 'error');
+      toast.show(`${t('void.failed')}：${errorText(e)}`, 'error');
     }
     await loadData();
   }
 
-  function onExportCsv() {
-    const { files } = buildRevenueCsvForEventDate({
-      eventName: selectedEvent?.name,
-      dateKey: selectedDateKey,
-      transactions: txsForEvent,
-    });
-    downloadCsvFiles(files).catch((e) => console.error(e));
+  function periodOptionLabel(value) {
+    if (value === PERIOD_ALL) return dateKeys.length > 0 ? tf('reports.periodAll', { n: dateKeys.length }) : t('reports.periodAllEmpty');
+    const n = eventTxs.filter((tx) => inPeriod(tx.date, value) && !isVoided(tx)).length;
+    return tf('reports.periodOption', { label: periodLabel(value), n });
   }
+  // 今天還沒有交易時，今天不在清單裡，但仍然是目前選到的日期
+  const options = choices.includes(period) ? choices : [...choices, period];
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: 'transparent', paddingBottom: 40, fontFamily: 'inherit', color: ui.ink }}>
       <div style={{ padding: '0 2px 20px' }}>
         <div style={styles.h1}>{t('reports.title')}</div>
         <div style={styles.h1Bar} />
-        <div style={{ ...styles.caption, marginTop: 8 }}>
-          {t('reports.subtitle')}
-        </div>
+        <div style={{ ...styles.caption, marginTop: 8 }}>{t('reports.subtitle')}</div>
 
-        <div style={{ marginTop: 22 }}>
-          <div style={styles.label}>{t('reports.eventLabel')}</div>
-          <select
-            value={selectedEventId ?? ''}
-            onChange={(e) => setSelectedEventId(e.target.value)}
-            style={styles.select}
-          >
-            {events.length === 0 ? <option value="">{t('reports.noEvent')}</option> : null}
-            {sortEventsForSelect(events).map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.archived ? t('reports.archivedPrefix') : ''}{eventOptionLabel(e)}
-              </option>
-            ))}
-          </select>
-          {selectedEventIsArchived ? (
-            <div
-              style={{
-                marginTop: 10,
-                display: 'inline-flex',
-                alignItems: 'center',
-                borderRadius: 999,
-                padding: '6px 10px',
-                border: border.solidSm,
-                backgroundColor: ui.mint,
-                color: ui.ink,
-                fontSize: 12,
-                fontWeight: 700,
-              }}
-            >
-              {t('reports.archivedNote')}
-            </div>
+        {/* 看哪個場次、哪一天 */}
+        <div style={{ marginTop: 20 }}>
+          <label style={styles.label}>
+            {t('reports.eventLabel')}
+            <select value={selectedEventId ?? ''} onChange={(e) => setSelectedEventId(e.target.value)} style={styles.select}>
+              {events.length === 0 ? <option value="">{t('reports.noEvent')}</option> : null}
+              {sortEventsForSelect(events).map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.archived ? t('reports.archivedPrefix') : ''}{eventOptionLabel(e)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {readOnly ? <div style={styles.archived}>{t('reports.archivedNote')}</div> : null}
+          <label style={{ ...styles.label, marginTop: 14 }}>
+            {t('reports.periodLabel')}
+            <select value={period} onChange={(e) => setPickedPeriod(e.target.value)} style={styles.select}>
+              {options.map((v) => <option key={v} value={v}>{periodOptionLabel(v)}</option>)}
+            </select>
+          </label>
+          {onlineCount > 0 ? (
+            <CheckRow checked={includeOnline} onChange={setIncludeOnline} label={tf('reports.includeOnline', { n: onlineCount })} hint={t('reports.includeOnlineHint')} />
           ) : null}
         </div>
 
-        {/* 本日營收：主指標放橘色色塊 */}
-        <div style={{ marginTop: 22, ...styles.heroCard }}>
-          <div style={styles.heroSticker} aria-hidden="true" />
-          <div style={{ fontWeight: 800, fontSize: 20, color: ui.ink }}>{t('reports.todayTitle')}</div>
-          <div style={{ ...styles.caption, color: ui.ink, marginTop: 10 }}>✦ {isOnline ? tf('reports.onlineTotal', { n: onlineStoreCount }) : '今日現場實收合計'}・{selectedDateKey}</div>
-          <div style={styles.display}>NT${isOnline ? onlineStoreTotal : todayRealTotal}</div>
-          {isOnline ? null : (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
-            <div style={{ ...styles.metricCard, padding: 12 }}>
-              <div style={styles.caption}>商品銷售</div>
-              <div style={styles.metricValue}>NT${saleTotal}</div>
-            </div>
-            <div style={{ ...styles.metricCard, padding: 12, background: ui.teal }}>
-              <div style={{ ...styles.caption, color: ui.ink }}>預購B尾款</div>
-              <div style={styles.metricValue}>NT${preorderBTotal}</div>
-            </div>
+        {/* 主數字：現場收到的錢（電商銷售則是電商合計） */}
+        <div style={{ marginTop: 20, ...styles.heroCard }}>
+          <div style={{ fontWeight: 800, fontSize: 15 }}>
+            {isOnline ? tf('reports.onlineTotal', { n: offsite.onlineCount }) : t('reports.onsiteTotal')}・{periodLabel(period)}
           </div>
+          <div style={styles.display}>NT${isOnline ? offsite.onlineTotal : onsite.total}</div>
+          {isOnline ? null : (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
+              <div style={{ ...styles.card, padding: 12 }}>
+                <div style={styles.caption}>{t('reports.saleTotal')}</div>
+                <div style={styles.metricValue}>NT${onsite.saleTotal}</div>
+              </div>
+              <div style={{ ...styles.card, padding: 12 }}>
+                <div style={styles.caption}>{t('reports.balanceTotal')}</div>
+                <div style={styles.metricValue}>NT${onsite.balanceTotal}</div>
+              </div>
+            </div>
           )}
         </div>
 
-        {/* 收攤對帳：收款方式＋錢箱應有、商品出貨 */}
         {isOnline ? null : (
-        <div style={{ marginTop: 20 }}>
-          <CashCard
-            key={`${selectedEventId ?? ''}|${selectedDateKey}|${cashFloat ?? ''}`}
-            model={closeout}
-            cashFloat={cashFloat}
-            onSaveCashFloat={onSaveCashFloat}
-            readOnly={!selectedEventId || selectedEventIsArchived}
-          />
-        </div>
-        )}
-        <div style={{ marginTop: 20 }}>
-          <ProductShippedCard model={closeout} />
-        </div>
-
-        {/* 本日交易明細（可收合） */}
-        <div style={{ marginTop: 20 }}>
-          <TxDetailList
-            transactions={txsForEvent}
-            dateKey={selectedDateKey}
-            onVoid={onVoidTx}
-            readOnly={selectedEventIsArchived}
-          />
-        </div>
-
-        {/* 參考數字：白色次要指標卡 */}
-        {isOnline ? null : (
-        <div style={{ marginTop: 20, ...styles.metricCard }}>
-          <div style={styles.caption}>── 以下為參考數字，不計入現場實收 ──</div>
-          <div style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, borderBottom: `1px solid ${ui.lineSoft}`, paddingBottom: 8 }}>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: 15 }}>預購A 場外已付</div>
-              <div style={styles.caption}>場次前已收，{preorderARefCount} 筆</div>
-            </div>
-            <div style={{ fontWeight: 800, fontSize: 17 }}>NT${preorderARefTotal}</div>
+          <div style={{ marginTop: 20 }}>
+            <CashCard
+              key={`${selectedEventId ?? ''}|${period}|${cashFloat ?? ''}`}
+              report={report}
+              showDrawer={singleDay}
+              cashFloat={cashFloat}
+              onSaveCashFloat={onSaveCashFloat}
+              readOnly={!selectedEventId || readOnly}
+            />
           </div>
-          <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, borderBottom: `1px solid ${ui.lineSoft}`, paddingBottom: 8 }}>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: 15 }}>通販</div>
-              <div style={styles.caption}>賣貨便等平台，{onlineStoreCount} 筆</div>
-            </div>
-            <div style={{ fontWeight: 800, fontSize: 17 }}>NT${onlineStoreTotal}</div>
-          </div>
-          <div style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-            <div style={{ fontWeight: 800, fontSize: 15 }}>所有管道總計</div>
-            <div style={{ fontWeight: 800, fontSize: 28, letterSpacing: '-0.02em' }}>NT${allTotal}</div>
-          </div>
-        </div>
         )}
 
-        <div style={{ marginTop: 22 }}>
-          <div style={styles.label}>{t('reports.history')}</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
-            {dateKeys.length === 0 ? (
-              <div style={{ color: ui.muted, fontWeight: 700 }}>{t('reports.noTx')}</div>
-            ) : (
-              dateKeys.map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setPickedDateKey(k)}
-                  style={styles.dateBtn(selectedDateKey === k)}
-                >
-                  <div style={{ fontWeight: 800, fontSize: 15 }}>{k}</div>
-                  <div style={{ ...styles.caption, marginTop: 4 }}>
-                    {txsCountText(txsForEvent, k)}
-                  </div>
+        {/* 場外已收＋總銷售額 */}
+        <div style={{ marginTop: 20, ...styles.card }}>
+          {offsite.count > 0 ? (
+            <div style={{ marginBottom: 12 }}>
+              <div style={styles.cardTitle}>{t('reports.offsiteTitle')}</div>
+              <div style={{ ...styles.caption, marginTop: 4 }}>{t('reports.offsiteHint')}</div>
+              <div style={{ marginTop: 8 }}>
+                {offsite.preorderCount > 0 ? <MoneyRow label={t('reports.preorderPaid')} amount={offsite.preorderPaid} count={offsite.preorderCount} /> : null}
+                {offsite.platforms.map((p) => <MoneyRow key={p.name} label={tf('reports.platform', { name: p.name })} amount={p.amount} count={p.count} />)}
+              </div>
+            </div>
+          ) : null}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+            <div style={{ fontWeight: 800, fontSize: 16 }}>{t('reports.grandTotal')}</div>
+            <div style={{ fontWeight: 800, fontSize: 28, letterSpacing: '-0.02em' }}>NT${report.total}</div>
+          </div>
+          {report.mismatches.length > 0 ? (
+            <div style={{ ...styles.caption, marginTop: 8 }}>{tf('reports.mismatch', { n: report.mismatches.length, amount: report.mismatchTotal })}</div>
+          ) : null}
+        </div>
+
+        {/* 多天時：每天小計，點一下看那一天 */}
+        {!singleDay && report.days.length > 1 ? (
+          <div style={{ marginTop: 20, ...styles.card }}>
+            <div style={styles.cardTitle}>{t('reports.daysTitle')}</div>
+            <div style={{ marginTop: 6 }}>
+              {report.days.map((d) => (
+                <button key={d.date} type="button" style={styles.dayBtn} disabled={!dateKeys.includes(d.date)} onClick={() => setPickedPeriod(d.date)}>
+                  <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontWeight: 800, fontSize: 15 }}>
+                    <span>{d.date}</span><span>NT${d.total}</span>
+                  </span>
+                  <span style={{ ...styles.caption, display: 'block', marginTop: 2 }}>{tf('reports.dayRow', { onsite: d.onsite, offsite: d.offsite, n: d.count })}</span>
                 </button>
-              ))
-            )}
+              ))}
+            </div>
           </div>
+        ) : null}
+
+        <div style={{ marginTop: 20 }}>
+          <ProductStatsCard report={report} />
+        </div>
+
+        <div style={{ marginTop: 20 }}>
+          <TxDetailList transactions={report.txs} showDate={!singleDay} onVoid={onVoidTx} readOnly={readOnly} />
         </div>
 
         <div style={{ marginTop: 22 }}>
@@ -358,11 +327,12 @@ export default function Reports() {
             loading={exporting}
             onClick={onExportXlsx}
             style={{ width: '100%', boxShadow: canExport ? shadow.md : 'none' }}
-            leftIcon={<Download size={16} />}
+            leftIcon={<Download size={20} />}
           >
-            {exporting ? t('reports.exporting') : `${t('reports.export')}（${selectedDateKey}）`}
+            {exporting ? t('reports.exporting') : `${t('reports.export')}（${periodLabel(period)}）`}
           </Button>
-          <button type="button" style={styles.csvLink} disabled={txsForSelected.length === 0} onClick={onExportCsv}>
+          <CheckRow checked={splitByCategory} onChange={setSplitByCategory} label={t('reports.splitByCategory')} hint={t('reports.splitByCategoryHint')} />
+          <button type="button" style={styles.csvLink} disabled={!canExport} onClick={onExportCsv}>
             {t('reports.exportCsv')}
           </button>
         </div>
@@ -371,16 +341,4 @@ export default function Reports() {
       <Toast message={toast.message} visible={toast.visible} variant={toast.variant} />
     </div>
   );
-}
-
-function txsCountText(transactions, dateKey) {
-  const dayTxs = transactions.filter((t) => t.date === dateKey);
-  const txs = dayTxs.filter((t) => !isVoided(t));
-  const voidedCount = dayTxs.length - txs.length;
-  const saleCount = txs.filter((t) => calcTxKind(t) === '現場').length;
-  const preorderBCount = txs.filter((t) => calcTxKind(t) === '預購B').length;
-  const aCount = txs.filter((t) => calcTxKind(t) === '預購A').length;
-  const onlineStoreCount = txs.filter((t) => calcTxKind(t) === '通販').length;
-  const base = `現場 ${saleCount} 筆 / 預購B ${preorderBCount} 筆 / 預購A ${aCount} 筆 / 通販 ${onlineStoreCount} 筆`;
-  return voidedCount > 0 ? `${base} / ${tf('reports.voidedCount', { n: voidedCount })}` : base;
 }

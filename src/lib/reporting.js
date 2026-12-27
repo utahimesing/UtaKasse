@@ -1,4 +1,8 @@
+/**
+ * 舊格式 CSV（v1.3.0 起由 Excel 報表取代，保留一版，之後移除）
+ */
 import { isVoided } from './voidTx.js';
+import { inPeriod, periodFileTag } from './period.js';
 
 // 用 Excel／Google 試算表打開 CSV 時，開頭是 = + - @（或 tab、換行）的文字會被當成公式執行（CSV injection），
 // 例如買家暱稱填 =HYPERLINK(...)。文字前面加 ' 讓它保持純文字；數字不受影響。
@@ -20,7 +24,7 @@ function formatNT(n) {
   return `NT$${v}`;
 }
 
-export function calcTxKind(tx) {
+function calcTxKind(tx) {
   if (tx?.type === 'sale') return '現場';
   if (tx?.type === 'online_store') return '通販';
   if (tx?.type === 'preorder_pickup') {
@@ -29,7 +33,7 @@ export function calcTxKind(tx) {
   return tx?.type ?? '未知';
 }
 
-export function getTxPaymentLabel(tx) {
+function getTxPaymentLabel(tx) {
   const kind = calcTxKind(tx);
   if (kind === '預購A') return '（已付清）';
   const pm = Array.isArray(tx?.payments) ? tx.payments[0] : null;
@@ -52,13 +56,9 @@ function sanitizeEventNameForFile(name) {
   return cleaned.replace(/\s+/g, '_');
 }
 
-function dateKeyToYYYYMMDD(dateKey) {
-  return String(dateKey ?? '').replace(/-/g, '');
-}
-
 export function buildTransactionsCsvText({ dateKey, transactions }) {
   const txs = (transactions ?? [])
-    .filter((t) => t.date === dateKey && !isVoided(t)) // 作廢的不計入
+    .filter((t) => inPeriod(t.date, dateKey) && !isVoided(t)) // 作廢的不計入
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
 
   const productNames = Array.from(
@@ -108,7 +108,7 @@ export function buildTransactionsCsvText({ dateKey, transactions }) {
 
 export function buildSummaryCsvText({ dateKey, transactions }) {
   const txs = (transactions ?? [])
-    .filter((t) => t.date === dateKey && !isVoided(t)) // 作廢的不計入
+    .filter((t) => inPeriod(t.date, dateKey) && !isVoided(t)) // 作廢的不計入
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
 
   const productNames = Array.from(
@@ -327,7 +327,7 @@ export function buildSummaryCsvText({ dateKey, transactions }) {
 
 export function buildRevenueCsvForEventDate({ eventName, dateKey, transactions }) {
   const cleanEvent = sanitizeEventNameForFile(eventName);
-  const compactDate = dateKeyToYYYYMMDD(dateKey);
+  const compactDate = periodFileTag(dateKey);
   return {
     files: [
       {
@@ -339,41 +339,6 @@ export function buildRevenueCsvForEventDate({ eventName, dateKey, transactions }
         csvText: '\uFEFF' + buildSummaryCsvText({ dateKey, transactions }),
       },
     ],
-  };
-}
-
-/**
- * Reports 頁面「本日營收摘要」用（完全統一計算邏輯）
- */
-export function calcTodayRevenueSummaryForEventDate({ dateKey, transactions }) {
-  const dayTxs = (transactions ?? []).filter((t) => t.date === dateKey);
-  const txs = dayTxs.filter((t) => !isVoided(t)); // 作廢的不計入
-  const voidedCount = dayTxs.length - txs.length;
-
-  const saleTxs = txs.filter((t) => calcTxKind(t) === '現場');
-  const preorderATxs = txs.filter((t) => calcTxKind(t) === '預購A');
-  const preorderBTxs = txs.filter((t) => calcTxKind(t) === '預購B');
-  const onlineStoreTxs = txs.filter((t) => calcTxKind(t) === '通販');
-
-  const saleTotal = sumBy(saleTxs, (t) => t.subtotal ?? 0);
-  const preorderBTotal = sumBy(preorderBTxs, (t) => t.subtotal ?? 0);
-  const todayRealTotal = saleTotal + preorderBTotal;
-  const preorderARefTotal = sumBy(preorderATxs, (t) => t.depositAlreadyPaid ?? 0);
-  const preorderARefCount = preorderATxs.length;
-  const onlineStoreTotal = sumBy(onlineStoreTxs, (t) => t.subtotal ?? 0);
-  const onlineStoreCount = onlineStoreTxs.length;
-  const allTotal = todayRealTotal + preorderARefTotal + onlineStoreTotal;
-
-  return {
-    saleTotal,
-    preorderBTotal,
-    todayRealTotal,
-    preorderARefTotal,
-    preorderARefCount,
-    onlineStoreTotal,
-    onlineStoreCount,
-    allTotal,
-    voidedCount,
   };
 }
 

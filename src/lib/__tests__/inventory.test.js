@@ -9,8 +9,7 @@ import { ONLINE_EVENT_ID, makeOnlineEvent } from '../events.js';
 import { STOCK_SHORT, availableOf, buildReservations, describeBuyers, listOverbooked } from '../inventory.js';
 import { addProductLine, itemsFromLines, linesFromItems, linesTotal, setQty } from '../orderDraft.js';
 import { parsePreordersCsvText } from '../csv.js';
-import { calcTodayRevenueSummaryForEventDate } from '../reporting.js';
-import { buildSummaryModel } from '../reportModel.js';
+import { buildSalesReport } from '../salesReport.js';
 
 const product = (id, stock, extra = {}) => ({ id, name: `商品${id}`, price: 100, stock, archived: false, isNew: false, categoryIds: [], ...extra });
 const item = (productId, qty, extra = {}) => ({ productId, productName: `商品${productId}`, qty, unitPrice: 100, ...extra });
@@ -178,9 +177,11 @@ describe('電商登記', () => {
     const tx = online('o1', [item('a', 2)], { grossAmount: 200, subtotal: 180, discounts: [{ ruleId: 'online-discount', ruleName: '平台折扣', times: 1, amount: 20 }] });
     await commitSaleTx(tx);
     const transactions = await db.transactions.toArray();
-    expect(calcTodayRevenueSummaryForEventDate({ dateKey: '2026-12-27', transactions })).toMatchObject({ todayRealTotal: 0, onlineStoreTotal: 180, onlineStoreCount: 1, allTotal: 180 });
-    const { totals } = buildSummaryModel({ dateKey: '2026-12-27', transactions, products: await db.products.toArray(), categories: [] });
-    expect(totals.goodsTotal - totals.discountTotal).toBe(totals.allTotal);
+    const r = buildSalesReport({ period: '2026-12-27', transactions, products: await db.products.toArray(), categories: [] });
+    expect(r.onsite.total).toBe(0);
+    expect(r.offsite).toMatchObject({ onlineTotal: 180, onlineCount: 1, platforms: [{ name: '賣貨便', amount: 180, count: 1 }] });
+    expect(r.total).toBe(180);
+    expect(r.mismatches).toEqual([]);
   });
 });
 
