@@ -123,8 +123,8 @@ export function parsePreordersCsvText(text, { productByName, eventId, expectedEv
       return;
     }
     if ((prod.type ?? 'single') === 'bundle') {
-      // 預購 CSV 不支援套組選款：只扣套組本身的庫存，內容物要靠取件時加購補點或手動調整
-      warnings.push(`第 ${line} 行：⚠️『${itemName}』是套組，內容物不會自動扣庫存，請在取件時用加購補點，或手動調整庫存。`);
+      // 預購 CSV 不支援套組選款：只扣套組本身的庫存，內容物要在 App 裡修改預購單補選
+      warnings.push(`第 ${line} 行：⚠️『${itemName}』是套組，內容物不會自動扣庫存。請打開這張預購按「修改」，移除套組後重新加入並選好內容物。`);
     }
 
     const orderKey = orderId ? orderId : `${buyerName}__${phoneLast5}`;

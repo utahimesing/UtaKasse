@@ -5,6 +5,9 @@ import {
   migrateBackupPayload,
   migrateBonusRuleV3toV4,
 } from './lib/migrations.js';
+import { ONLINE_EVENT_ID, makeOnlineEvent } from './lib/events.js';
+import { assertBackupRecords } from './lib/backupRecordChecks.js';
+import { buildReservations, findShortages, makeStockShortError, preorderKey, splitNewPreorders } from './lib/inventory.js';
 import { isVoided, txStockToReturn, txStockUsage, normalizeVoidReason } from './lib/voidTx.js';
 
 /**
@@ -73,6 +76,23 @@ db.version(5)
       const migrated = migrateBonusRuleV3toV4(rule);
       Object.assign(rule, migrated);
     });
+  });
+
+// Version 6 (App v1.2.0): 庫存連動。索引不變。
+// upgrade：加入固定的「電商銷售」場次。preOrders.status 多一種 'cancelled'，舊資料不用改。
+db.version(6)
+  .stores({
+    events: 'id, name, status, date, createdAt',
+    categories: 'id, sortOrder',
+    products: 'id, archived, *categoryIds, isNew, stock, sortOrder',
+    bonusRules: 'id, enabled, triggerType, exclusiveGroup, sortOrder',
+    paymentMethods: 'id, enabled, isDefault, sortOrder',
+    preOrders: 'id, eventId, status, phoneLast5, bankLast5',
+    transactions: 'id, eventId, date, type, createdAt, preorderId',
+  })
+  .upgrade(async (tx) => {
+    const events = tx.table('events');
+    if (!(await events.get(ONLINE_EVENT_ID))) await events.add(makeOnlineEvent());
   });
 
 export function createUUID() {
@@ -254,6 +274,8 @@ export function validateBackupPayload(data) {
     ensureBoolean(pm.isDefault, `paymentMethods[${idx}].isDefault`);
     ensureNumber(pm.sortOrder, `paymentMethods[${idx}].sortOrder`);
   });
+
+  assertBackupRecords(data); // v1.2.0 預購單與交易的明細
 }
 
 export default db;
@@ -287,9 +309,34 @@ async function deductStock(usage) {
   return deducted;
 }
 
-/** 現場銷售：扣庫存＋寫交易，任何一步失敗就整筆回滾 */
-export async function commitSaleTx(tx) {
-  return db.transaction('rw', db.products, db.transactions, async () => {
+/**
+ * 存檔前最後一次確認可賣量（在庫 − 未取件預購保留）。不夠就丟出 code = STOCK_SHORT，整筆不寫。
+ * 必須在 transaction 裡呼叫，範圍要含 products、preOrders、events。
+ */
+async function assertAvailable(usage, { excludePreorderId = null } = {}) {
+  const [products, preOrders, events] = await Promise.all([
+    db.products.bulkGet([...usage.keys()].filter(Boolean)), // 只讀用到的商品（商品含照片，全讀會慢）
+    db.preOrders.where('status').equals('pending').toArray(),
+    db.events.toArray(),
+  ]);
+  const reservations = buildReservations(preOrders, events, { excludeId: excludePreorderId });
+  const shortages = findShortages(usage, products.filter(Boolean), reservations);
+  if (shortages.length > 0) throw makeStockShortError(shortages);
+}
+
+/**
+ * 現場銷售／電商登記：確認可賣量＋扣庫存＋寫交易，任何一步失敗就整筆回滾。
+ * allowOver：電商平台已經賣掉的單一定要能登記，使用者看過提醒後才會帶 true。
+ */
+export async function commitSaleTx(tx, { allowOver = false } = {}) {
+  return db.transaction('rw', db.products, db.transactions, db.preOrders, db.events, async () => {
+    if (tx.type === 'online_store' && tx.externalOrderId) {
+      const dup = await db.transactions.where('eventId').equals(tx.eventId)
+        .filter((x) => !isVoided(x) && x.platform === tx.platform && x.externalOrderId === tx.externalOrderId)
+        .first();
+      if (dup) throw new Error(`${tx.platform} 訂單 ${tx.externalOrderId} 已經登記過了（#${dup.receiptNo ?? '—'}）`);
+    }
+    if (!allowOver) await assertAvailable(txStockUsage(tx));
     const stockDeducted = await deductStock(txStockUsage(tx));
     await db.transactions.add({ ...tx, stockDeducted });
   });
@@ -301,24 +348,78 @@ export async function commitSaleTx(tx) {
  * addOnTx：同批加購（另一筆交易），沒有就傳 null。
  */
 export async function commitPreorderPickup(preorderTx, addOnTx = null) {
-  return db.transaction('rw', db.products, db.preOrders, db.transactions, async () => {
+  return db.transaction('rw', db.products, db.preOrders, db.transactions, db.events, async () => {
     const po = await db.preOrders.get(preorderTx.preorderId);
     if (!po) throw new Error('找不到這張預購單');
     if (po.status === 'collected') throw new Error('這張預購單已經取件了');
+    if (po.status === 'cancelled') throw new Error('這張預購單已經取消了');
 
     const stockDeducted = await deductStock(txStockUsage(preorderTx));
     await db.transactions.add({ ...preorderTx, stockDeducted });
 
-    if (addOnTx) {
-      const addOnDeducted = await deductStock(txStockUsage(addOnTx));
-      await db.transactions.add({ ...addOnTx, stockDeducted: addOnDeducted });
-    }
-
+    // 先改狀態再檢查加購：這張單的保留已經用掉了，不能再算一次
     await db.preOrders.update(po.id, {
       status: 'collected',
       collectedAt: Date.now(),
       transactionId: preorderTx.id,
     });
+
+    if (addOnTx) {
+      await assertAvailable(txStockUsage(addOnTx));
+      const addOnDeducted = await deductStock(txStockUsage(addOnTx));
+      await db.transactions.add({ ...addOnTx, stockDeducted: addOnDeducted });
+    }
+  });
+}
+
+// ===== 預購單新增／修改／取消（v1.2.0）：不動在庫，只影響保留量 =====
+
+const PREORDER_TABLES = () => [db.preOrders, db.products, db.events];
+
+/** 新增或修改一張未取件的預購單。allowOver：超過可賣量時，使用者看過提醒才帶 true */
+export async function savePreorder(po, { allowOver = false } = {}) {
+  return db.transaction('rw', PREORDER_TABLES(), async () => {
+    const existing = await db.preOrders.get(po.id);
+    if (existing && existing.status !== 'pending') throw new Error('只有未取件的預購單可以修改');
+
+    if (String(po.orderId ?? '').trim()) {
+      const siblings = await db.preOrders.where('eventId').equals(po.eventId).toArray();
+      const dup = siblings.find((x) => x.id !== po.id && x.status !== 'cancelled' && preorderKey(x) === preorderKey(po));
+      if (dup) throw new Error(`訂單編號 ${po.orderId} 已經有了（${dup.buyerName}）`);
+    }
+    if (!allowOver) await assertAvailable(txStockUsage(po), { excludePreorderId: po.id });
+
+    await db.preOrders.put({ ...(existing ?? {}), ...po, status: 'pending', collectedAt: null, transactionId: null });
+  });
+}
+
+/** 取消預購：保留紀錄、釋出庫存。已取件的要先到報表作廢 */
+export async function cancelPreorder(id) {
+  return db.transaction('rw', db.preOrders, async () => {
+    const po = await db.preOrders.get(id);
+    if (!po) throw new Error('找不到這張預購單');
+    if (po.status !== 'pending') throw new Error('只有未取件的預購單可以取消');
+    await db.preOrders.update(id, { status: 'cancelled', cancelledAt: Date.now() });
+  });
+}
+
+/** 取消錯了：改回未取件，重新保留庫存 */
+export async function restorePreorder(id) {
+  return db.transaction('rw', db.preOrders, async () => {
+    const po = await db.preOrders.get(id);
+    if (!po) throw new Error('找不到這張預購單');
+    if (po.status !== 'cancelled') throw new Error('這張預購單沒有被取消');
+    await db.preOrders.update(id, { status: 'pending', cancelledAt: null });
+  });
+}
+
+/** CSV 匯入：同一場次已經有的單不會重複新增，也不會被蓋掉 */
+export async function importPreorders(eventId, list) {
+  return db.transaction('rw', db.preOrders, async () => {
+    const existing = await db.preOrders.where('eventId').equals(eventId).toArray();
+    const result = splitNewPreorders(list, existing);
+    if (result.fresh.length > 0) await db.preOrders.bulkAdd(result.fresh);
+    return result;
   });
 }
 
@@ -383,7 +484,7 @@ export async function exportAllData() {
   }
 }
 
-// ===== 還原：把資料寫回所有資料表（v3／v4 備份會先轉成 v5） =====
+// ===== 還原：把資料寫回所有資料表（舊版備份會先轉成目前格式） =====
 // trusted：這台裝置自己存的還原點，不再驗證（避免自己的資料因為格式限制救不回來）
 export async function importAllData(rawData, { trusted = false } = {}) {
   if (!trusted) validateBackupPayload(rawData);

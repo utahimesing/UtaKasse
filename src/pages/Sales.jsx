@@ -8,8 +8,10 @@ import { evalBonuses } from '../lib/bonuses.js';
 import { calcCartTotals } from '../lib/promo.js';
 import {
   addLine, setLineQty, removeLine, makeSingleLine, makeBundleLine,
-  maxQtyForLine, qtyOfProductInCart, lineToTxItem,
+  maxQtyForLine, qtyOfProductInCart, lineToTxItem, remainingStock,
 } from '../lib/cart.js';
+import { STOCK_SHORT, availableOf, describeBuyers, reservedQtyOf, withAvailability } from '../lib/inventory.js';
+import { generateUniqueReceiptNo } from '../lib/receipt.js';
 import { getTaipeiDateKey, getTaipeiTimeHMS } from '../lib/dateTaipei.js';
 import { pickDefaultPaymentId } from '../lib/cash.js';
 import { useToast } from '../lib/useToast.js';
@@ -110,30 +112,7 @@ function isNewProduct(product) {
   return v === true || String(v).toLowerCase() === 'true' || String(v) === '1';
 }
 
-function makeReceiptNo() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = '';
-  for (let i = 0; i < 5; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return out;
-}
-
-const MAX_RECEIPT_TRIES = 1000;
-
-async function generateUniqueReceiptNo() {
-  const txs = await db.transactions.toArray();
-  const used = new Set(txs.map((tx) => String(tx.receiptNo ?? '').trim()).filter(Boolean));
-  let receiptNo = makeReceiptNo();
-  // 有上限的迴圈：5 碼 32 進位有 3,300 萬種組合，實務上第一次就會成功
-  for (let i = 0; i < MAX_RECEIPT_TRIES && used.has(receiptNo); i++) {
-    receiptNo = makeReceiptNo();
-  }
-  if (used.has(receiptNo)) receiptNo = `${receiptNo}${Date.now().toString(36).slice(-3).toUpperCase()}`;
-  return receiptNo;
-}
-
-export default function Sales({ products = [], categories = [], refreshProducts }) {
+export default function Sales({ products = [], categories = [], reservations, refreshProducts }) {
   const topRef = useRef(null);
 
   const [activeCategory, setActiveCategory] = useState('全部');
@@ -175,10 +154,11 @@ export default function Sales({ products = [], categories = [], refreshProducts 
   }, [refreshProducts]);
 
   const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
-  const getStock = useCallback((productId) => {
-    const p = productsById.get(productId);
-    return p ? p.stock : null;
-  }, [productsById]);
+  // 收銀台一律用「可賣量」（在庫 − 未取件預購保留），不是在庫
+  const getStock = useCallback(
+    (productId) => availableOf(productsById.get(productId), reservations),
+    [productsById, reservations],
+  );
 
   const categoryTabs = useMemo(() => {
     const normalized = categories.length > 0
@@ -313,6 +293,13 @@ export default function Sales({ products = [], categories = [], refreshProducts 
       setBundlePicking(product);
       return;
     }
+    if (remainingStock(product.id, cart, getStock) === 0) {
+      const reserved = reservedQtyOf(product.id, reservations);
+      toast.show(reserved > 0
+        ? tf('sales.reservedToast', { name: product.name, n: reserved, who: describeBuyers(product.id, reservations) })
+        : tf('sales.noStockToast', { name: product.name }));
+      return;
+    }
     setCart((prev) => addLine(prev, makeSingleLine(product), getStock));
   }
 
@@ -442,7 +429,13 @@ export default function Sales({ products = [], categories = [], refreshProducts 
     } catch (e) {
       console.error(e);
       setCheckoutPhase('idle');
-      toast.show(t('admin.err.saveFailed'), 'error');
+      if (e?.code === STOCK_SHORT) {
+        // 結帳前庫存或預購有變動：這筆沒有存，更新數量讓使用者改購物車
+        await refreshProducts?.().catch((err) => console.error(err));
+        toast.show(tf('sales.stockShort', { detail: e.message }), 'error');
+      } else {
+        toast.show(t('admin.err.saveFailed'), 'error');
+      }
     } finally {
       committingRef.current = false;
     }
@@ -497,7 +490,7 @@ export default function Sales({ products = [], categories = [], refreshProducts 
           {visibleProducts.map((p) => (
             <ProductCard
               key={p.id}
-              product={p}
+              product={withAvailability(p, reservations)}
               cartQty={qtyOfProductInCart(cart, p.id)}
               onClick={() => addToCart(p)}
             />

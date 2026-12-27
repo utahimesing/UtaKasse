@@ -1,14 +1,16 @@
 import db from '../db.js';
 import { getTaipeiDateKey } from './dateTaipei.js';
 import { PRODUCT_COLOR_PRESETS } from './uiPalette.js';
+import { ONLINE_EVENT_ID, boothEvents, makeOnlineEvent } from './events.js';
 
 export async function ensureSeedData() {
   // 包在同一個 rw transaction：React StrictMode（開發模式）會讓 effect 跑兩次，
   // 兩次同時進來時第二次會排在第一次之後，看到 count > 0 就直接結束，不會再 bulkAdd 撞 key。
   await db.transaction('rw', [db.categories, db.paymentMethods, db.products, db.bonusRules, db.events], async () => {
     const catCount = await db.categories.count();
-    if (catCount > 0) return;
-    await seedDefaults();
+    if (catCount === 0) await seedDefaults();
+    // 固定的「電商銷售」場次：不管新裝或清空資料後都要在
+    if (!(await db.events.get(ONLINE_EVENT_ID))) await db.events.add(makeOnlineEvent());
   });
 }
 
@@ -75,8 +77,8 @@ async function seedDefaults() {
   ];
   await db.bonusRules.bulkAdd(bonusRules);
 
-  const hasEvent = await db.events.count();
-  if (hasEvent === 0) {
+  const hasEvent = boothEvents(await db.events.toArray()).length > 0;
+  if (!hasEvent) {
     await db.events.add({
       id: 'evt-01',
       name: '範例場次',
