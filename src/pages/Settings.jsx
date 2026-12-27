@@ -25,7 +25,7 @@ const GROUPS = [
   { title: 'settings.group.help', items: [
     { key: 'guide', Icon: BookOpen, href: 'https://utakasse-playbook.netlify.app/' },
     { key: 'contact', Icon: MessageCircle, href: 'https://line.me/R/ti/p/@848nhrpd' },
-    { key: 'donate', Icon: Coffee, href: 'https://ko-fi.com/utakasse' },
+    { key: 'donate', Icon: Coffee, href: 'https://ko-fi.com/utahime_dev' },
   ] },
 ];
 
