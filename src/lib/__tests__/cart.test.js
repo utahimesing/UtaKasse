@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  syncCartWithProducts,
   makeLineId, addLine, setLineQty, maxQtyForLine, usageByProduct,
   makeBundleLine, makeSingleLine, remainingStock, lineToTxItem,
 } from '../cart.js';
@@ -62,5 +63,23 @@ describe('addLine / setLineQty 與庫存合併檢查', () => {
     const bundle = lineToTxItem(makeBundleLine(bigSet, [{ productId: 'pa', productName: '海報A', qty: 1 }]));
     expect(bundle.kind).toBe('bundle');
     expect(bundle.components).toEqual([{ productId: 'pa', productName: '海報A', qty: 1 }]);
+  });
+});
+
+describe('syncCartWithProducts（購物車跨分頁保留）', () => {
+  const line = { lineId: 'a', productId: 'a', name: '海報', unitPrice: 100, qty: 2, categoryIds: ['c'] };
+  const a = { id: 'a', name: '海報', price: 100, categoryIds: ['c'] };
+  it('沒有變動時回傳原本的陣列', () => {
+    const cart = [line];
+    expect(syncCartWithProducts(cart, [a])).toBe(cart);
+  });
+  it('改名、改價會更新，數量不變', () => {
+    expect(syncCartWithProducts([line], [{ ...a, name: '海報A', price: 120 }])).toEqual([{ ...line, name: '海報A', unitPrice: 120 }]);
+  });
+  it('商品封存、刪除，或套組的內容物不見了，就移除那一行', () => {
+    expect(syncCartWithProducts([line], [{ ...a, archived: true }])).toEqual([]);
+    expect(syncCartWithProducts([line], [])).toEqual([]);
+    const bundle = { ...line, lineId: 'b', productId: 'b', components: [{ productId: 'a', qty: 1 }] };
+    expect(syncCartWithProducts([bundle], [{ ...a, id: 'b' }])).toEqual([]);
   });
 });

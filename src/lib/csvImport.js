@@ -114,3 +114,14 @@ export function buildCsvParseError(label, details = []) {
 export function withBom(text) {
   return `${BOM}${String(text ?? '')}`;
 }
+
+// 用 Excel／Google 試算表打開 CSV 時，開頭是 = + - @（或 tab、換行）的文字會被當成公式執行（CSV injection），
+// 例如買家暱稱填 =HYPERLINK(...)。文字前面加 ' 讓它保持純文字；數字不受影響。
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
+export function escapeCsvCell(v) {
+  let s = String(v ?? '');
+  if (typeof v === 'string' && FORMULA_PREFIX.test(s)) s = `'${s}`;
+  if (/[,"\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}

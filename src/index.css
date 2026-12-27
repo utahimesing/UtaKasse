@@ -1,127 +1,103 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,400;0,500;0,700;0,800&display=swap');
 
 /* ══════════════════════════════════════════════════════
-   UtaKasse 設計代幣 v4 — Neo-Brutalism
-   高飽和色塊 ＋ 粗黑框 ＋ 硬陰影（不模糊）
-   JS 端對應：src/lib/uiPalette.js
+   UtaKasse 設計代幣 v5 — 墨綠（v2.0.0）
+   JS 端對應：src/lib/uiPalette.js。顏色有改要兩邊一起改。
    ══════════════════════════════════════════════════════ */
 :root {
-  /* ── 品牌色（5 色） ── */
-  --orange:   #FF9F1C;   /* Pop Orange：主操作、結帳 CTA、Nav active */
-  --apricot:  #FFBF69;   /* Apricot：選中、hover、標籤、特典提示 */
-  --white:    #FFFFFF;   /* 卡片／面板／輸入框底色 */
-  --mint:     #CBF3F0;   /* Pale Mint：頁面底色 */
-  --teal:     #2EC4B6;   /* Teal：成功／確認 */
-
-  /* ── 結構色 ── */
-  --ink:       #1A1A1A;              /* 主文字、所有邊框、硬陰影 */
-  --muted:     #4F5B5A;              /* 次要文字、placeholder */
-  --line-soft: rgba(26,26,26,0.12);  /* 唯一允許的半透明色：格線、表格分隔 */
-  --rose:      #D96868;              /* 只給 Toast 錯誤訊息用 */
-
-  /* ── 語意別名（沿用舊變數名，讓既有引用不必改） ── */
-  --bg:          var(--mint);
-  --surface:     var(--white);
-  --accent:      var(--apricot);
-  --primary:     var(--orange);
-  --success:     var(--teal);
-  --danger:      var(--ink);
-  --danger-text: var(--white);
-
-  /* ── 邊框 ── */
-  --border-w:    2.5px;
-  --border-w-sm: 2px;
-  --border:      2.5px solid #1A1A1A;
-  --border-sm:   2px solid #1A1A1A;
-
-  /* ── 硬陰影（blur 一律為 0） ── */
-  --shadow-sm: 3px 3px 0 #1A1A1A;
-  --shadow-md: 5px 5px 0 #1A1A1A;
-  --shadow-lg: 8px 8px 0 #1A1A1A;
-
-  /* ── 圓角 ── */
-  --radius-sm:   4px;
-  --radius-md:   10px;
-  --radius-lg:   14px;
-  --radius-xl:   18px;
-  --radius-pill: 999px;
+  --green: #174A41;
+  --orange: #FF9F1C;
+  --white: #FFFFFF;
+  --fill: #F0F4F2;
+  --ink: #16211E;
+  --muted: #53625D;
+  --line: #DDE5E1;
 }
 
 html, body {
   margin: 0;
   padding: 0;
-  background: var(--mint);
+  background: var(--white);
   color: var(--ink);
   font-family: 'DM Sans', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
-  overflow-x: hidden;
-  max-width: 100%;
+  font-size: 15px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums; /* 金額的數字等寬，上下對得齊 */
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
 }
 
-button,
-input,
-select,
-textarea {
-  font-family: inherit;
-}
+button, input, select, textarea { font-family: inherit; }
+button { touch-action: manipulation; }
 
-button {
-  transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.15s ease;
-}
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 
-/* 按下回饋：往右下位移 3px、硬陰影消失 ＝ 按鈕被「壓下去」
-   用 !important 是因為元件多以 inline style 指定 boxShadow，否則會蓋不掉 */
-button:active:not(:disabled),
-.pressable:active {
-  transform: translate(3px, 3px) !important;
-  box-shadow: 0 0 0 #1A1A1A !important;
+:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 0;
 }
+[role='dialog']:focus { outline: none; }
 
-input::placeholder,
-textarea::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
-
-input:focus,
-select:focus,
-textarea:focus {
-  outline: none;
-  box-shadow: 3px 3px 0 #FF9F1C;
-}
-
-.topRef {
-  position: relative;
-  top: -10px;
-}
-
-#root {
-  position: relative;
-  z-index: 0;
-  min-height: 100vh;
-  min-height: 100dvh;
-  overflow-x: hidden;
-}
-
-/* 銷售頁整頁＝一個螢幕高。dvh 會扣掉手機瀏覽器的網址列，舊瀏覽器退回 vh；
-   min-height 給橫放手機用：太矮時改成整頁捲動 */
-.app-fit {
+/* ── 版面：頁首、內容、底部分頁剛好一個螢幕高，只有內容捲動 ── */
+.app {
   height: 100vh;
   height: 100dvh;
-  min-height: 560px;
+  max-width: 900px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+.app-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.page { padding: 8px 16px 28px; }
+
+.app-nav {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 4px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--line);
+  background: var(--white);
+}
+.app-nav button {
+  min-height: 56px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+}
+.app-nav button > span { position: relative; display: grid; padding: 3px 18px; border-radius: 999px; }
+.app-nav button[aria-current='page'] { color: var(--green); font-weight: 800; }
+.app-nav button[aria-current='page'] > span { background: var(--green); color: var(--white); }
+
+/* 橫向捲動的標籤列 */
+.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+
+/* 手機橫放：高度不夠，分頁改成一行 */
+@media (max-height: 480px) {
+  .app-nav button { min-height: 44px; flex-direction: row; gap: 6px; }
+  .app-nav button > span { padding: 3px 10px; }
 }
 
-/* ── 全頁方格紙背景（格線要淡，不可搶內容） ── */
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-color: #CBF3F0;
-  background-image:
-    linear-gradient(rgba(26,26,26,0.07) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(26,26,26,0.07) 1px, transparent 1px);
-  background-size: 24px 24px;
+@media (prefers-reduced-motion: no-preference) {
+  button, .press { transition: transform 0.08s ease, background-color 0.15s ease; }
+  button:active:not(:disabled), .press:active { transform: scale(0.97); }
+  .sheet-panel { animation: sheet-in 0.18s ease-out; }
+  @keyframes sheet-in { from { transform: translateY(24px); opacity: 0; } }
 }
-
-/* 底部導覽樣式由 App.jsx（浮島 nav）內聯控制；底部抽屜樣式由各元件用 surface.sheet 代幣自行指定 */
+@keyframes spin { to { transform: rotate(360deg); } }

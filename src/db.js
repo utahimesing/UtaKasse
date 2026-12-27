@@ -1,3 +1,4 @@
+import { t, tf } from './i18n/t.js';
 import Dexie from 'dexie';
 import {
   CURRENT_BACKUP_VERSION,
@@ -6,6 +7,7 @@ import {
   migrateBonusRuleV3toV4,
 } from './lib/migrations.js';
 import { ONLINE_EVENT_ID, makeOnlineEvent } from './lib/events.js';
+import { withRegion } from './lib/region.js';
 import { assertBackupRecords } from './lib/backupRecordChecks.js';
 import { buildReservations, findShortages, makeStockShortError, preorderKey, splitNewPreorders } from './lib/inventory.js';
 import { isVoided, txStockToReturn, txStockUsage, normalizeVoidReason } from './lib/voidTx.js';
@@ -95,6 +97,24 @@ db.version(6)
     if (!(await events.get(ONLINE_EVENT_ID))) await events.add(makeOnlineEvent());
   });
 
+// Version 7 (App v2.0.0): 每個場次有自己的幣別和時區。索引不變。
+// upgrade：舊場次補上 currency: 'TWD'、timeZone: 'Asia/Taipei'（跟以前的行為完全一樣）。
+db.version(7)
+  .stores({
+    events: 'id, name, status, date, createdAt',
+    categories: 'id, sortOrder',
+    products: 'id, archived, *categoryIds, isNew, stock, sortOrder',
+    bonusRules: 'id, enabled, triggerType, exclusiveGroup, sortOrder',
+    paymentMethods: 'id, enabled, isDefault, sortOrder',
+    preOrders: 'id, eventId, status, phoneLast5, bankLast5',
+    transactions: 'id, eventId, date, type, createdAt, preorderId',
+  })
+  .upgrade(async (tx) => {
+    await tx.table('events').toCollection().modify((event) => {
+      Object.assign(event, withRegion(event));
+    });
+  });
+
 export function createUUID() {
   // Browser-native UUID; falls back to random string for older runtimes.
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
@@ -114,36 +134,36 @@ function isPlainObject(v) {
 }
 
 function ensureString(v, label, { max = 500, allowEmpty = false } = {}) {
-  if (typeof v !== 'string') throw new Error(`備份格式錯誤：${label} 必須是字串`);
-  if (!allowEmpty && v.trim() === '') throw new Error(`備份格式錯誤：${label} 不可空白`);
-  if (v.length > max) throw new Error(`備份格式錯誤：${label} 長度超過限制`);
+  if (typeof v !== 'string') throw new Error(tf('backupCheck.string', { label }));
+  if (!allowEmpty && v.trim() === '') throw new Error(tf('backupCheck.empty', { label }));
+  if (v.length > max) throw new Error(tf('backupCheck.tooLong', { label }));
 }
 
 function ensureNumber(v, label) {
   if (typeof v !== 'number' || !Number.isFinite(v)) {
-    throw new Error(`備份格式錯誤：${label} 必須是數字`);
+    throw new Error(tf('backupCheck.number', { label }));
   }
 }
 
 function ensureBoolean(v, label) {
-  if (typeof v !== 'boolean') throw new Error(`備份格式錯誤：${label} 必須是布林值`);
+  if (typeof v !== 'boolean') throw new Error(tf('backupCheck.boolean', { label }));
 }
 
 function ensureArray(v, label) {
-  if (!Array.isArray(v)) throw new Error(`備份格式錯誤：${label} 必須是陣列`);
+  if (!Array.isArray(v)) throw new Error(tf('backupCheck.array', { label }));
 }
 
 function validateTableRows(rows, tableName) {
   ensureArray(rows, tableName);
   const MAX_ROWS = 20000;
   if (rows.length > MAX_ROWS) {
-    throw new Error(`備份格式錯誤：${tableName} 筆數超過上限 ${MAX_ROWS}`);
+    throw new Error(tf('backupCheck.tooMany', { tableName, MAX_ROWS }));
   }
 
   rows.forEach((row, idx) => {
-    if (!isPlainObject(row)) throw new Error(`備份格式錯誤：${tableName}[${idx}] 必須是物件`);
+    if (!isPlainObject(row)) throw new Error(tf('backupCheck.rowObject', { tableName, idx }));
     if (typeof row.id !== 'string' || row.id.trim() === '') {
-      throw new Error(`備份格式錯誤：${tableName}[${idx}].id 必須是非空字串`);
+      throw new Error(tf('backupCheck.rowId', { tableName, idx }));
     }
   });
 }
@@ -152,15 +172,15 @@ function validateTableRows(rows, tableName) {
 function validateSlots(slots, label, qtyKey) {
   ensureArray(slots, label);
   slots.forEach((slot, idx) => {
-    if (!isPlainObject(slot)) throw new Error(`備份格式錯誤：${label}[${idx}] 必須是物件`);
+    if (!isPlainObject(slot)) throw new Error(tf('backupCheck.slotObject', { label, idx }));
     ensureNumber(slot[qtyKey], `${label}[${idx}].${qtyKey}`);
-    if (slot[qtyKey] < 1) throw new Error(`備份格式錯誤：${label}[${idx}].${qtyKey} 必須 ≥ 1`);
+    if (slot[qtyKey] < 1) throw new Error(tf('backupCheck.slotQty', { label, idx, qtyKey }));
     ensureArray(slot.poolProductIds, `${label}[${idx}].poolProductIds`);
   });
 }
 
 export function validateBackupPayload(data) {
-  if (!isPlainObject(data)) throw new Error('備份格式錯誤：根節點必須是物件');
+  if (!isPlainObject(data)) throw new Error(t('backupCheck.root'));
 
   const allowedTopLevelKeys = new Set([
     'version',
@@ -176,17 +196,17 @@ export function validateBackupPayload(data) {
 
   Object.keys(data).forEach((key) => {
     if (!allowedTopLevelKeys.has(key)) {
-      throw new Error(`備份格式錯誤：不支援欄位 ${key}`);
+      throw new Error(tf('backupCheck.unknownKey', { key }));
     }
   });
 
   ensureNumber(data.version, 'version');
   if (!SUPPORTED_BACKUP_VERSIONS.includes(data.version)) {
-    throw new Error(`備份版本不支援：${data.version}，目前支援版本 ${SUPPORTED_BACKUP_VERSIONS.join('／')}`);
+    throw new Error(tf('backupCheck.version', { version: data.version, join: SUPPORTED_BACKUP_VERSIONS.join('／') }));
   }
   ensureString(data.exportedAt, 'exportedAt', { max: 64 });
   if (Number.isNaN(Date.parse(data.exportedAt))) {
-    throw new Error('備份格式錯誤：exportedAt 不是合法時間');
+    throw new Error(t('backupCheck.exportedAt'));
   }
 
   validateTableRows(data.events ?? [], 'events');
@@ -203,12 +223,15 @@ export function validateBackupPayload(data) {
     ensureString(event.date, `events[${idx}].date`, { max: 32 });
     ensureString(event.status, `events[${idx}].status`, { max: 32 });
     ensureNumber(event.createdAt, `events[${idx}].createdAt`);
+    // v2.0.0（選填）：不認得的值不會擋，讀取時當成台幣、台北（見 region.js）
+    if (event.currency != null) ensureString(event.currency, `events[${idx}].currency`, { max: 8 });
+    if (event.timeZone != null) ensureString(event.timeZone, `events[${idx}].timeZone`, { max: 64 });
     // v1.1.2 零用金（選填）：{ 'YYYY-MM-DD': 金額 }
     if (typeof event.cashFloats !== 'undefined') {
-      if (!isPlainObject(event.cashFloats)) throw new Error(`備份格式錯誤：events[${idx}].cashFloats 必須是物件`);
+      if (!isPlainObject(event.cashFloats)) throw new Error(tf('backupCheck.floatsObject', { idx }));
       Object.entries(event.cashFloats).forEach(([k, v]) => {
         ensureNumber(v, `events[${idx}].cashFloats.${k}`);
-        if (v < 0) throw new Error(`備份格式錯誤：events[${idx}].cashFloats.${k} 必須 ≥ 0`);
+        if (v < 0) throw new Error(tf('backupCheck.floatNegative', { idx, k }));
       });
     }
   });
@@ -231,7 +254,7 @@ export function validateBackupPayload(data) {
     }
     // v5：type 只能是 single／bundle；bundle 必須有 bundleSlots
     if (typeof product.type !== 'undefined' && product.type !== 'single' && product.type !== 'bundle') {
-      throw new Error(`備份格式錯誤：products[${idx}].type 只能是 single 或 bundle`);
+      throw new Error(tf('backupCheck.productType', { idx }));
     }
     if (product.type === 'bundle') {
       validateSlots(product.bundleSlots, `products[${idx}].bundleSlots`, 'pickQty');
@@ -244,7 +267,7 @@ export function validateBackupPayload(data) {
       validateSlots(rule.slots, `bonusRules[${idx}].slots`, 'qty');
       if (rule.rewardType === 'price') {
         ensureNumber(rule.comboPrice, `bonusRules[${idx}].comboPrice`);
-        if (rule.comboPrice < 0) throw new Error(`備份格式錯誤：bonusRules[${idx}].comboPrice 必須 ≥ 0`);
+        if (rule.comboPrice < 0) throw new Error(tf('backupCheck.comboPrice', { idx }));
       }
     }
     if (rule.triggerType === 'bundle') {
@@ -260,10 +283,10 @@ export function validateBackupPayload(data) {
     }
     // v1.1.7 實際扣掉的庫存（選填）：{ 商品id: 數量 }
     if (typeof tx.stockDeducted !== 'undefined') {
-      if (!isPlainObject(tx.stockDeducted)) throw new Error(`備份格式錯誤：transactions[${idx}].stockDeducted 必須是物件`);
+      if (!isPlainObject(tx.stockDeducted)) throw new Error(tf('backupCheck.deductedObject', { idx }));
       Object.entries(tx.stockDeducted).forEach(([k, v]) => {
         ensureNumber(v, `transactions[${idx}].stockDeducted.${k}`);
-        if (v < 0) throw new Error(`備份格式錯誤：transactions[${idx}].stockDeducted.${k} 必須 ≥ 0`);
+        if (v < 0) throw new Error(tf('backupCheck.deductedNegative', { idx, k }));
       });
     }
   });
@@ -285,7 +308,7 @@ export async function setEventCashFloat(eventId, dateKey, amount) {
   const n = Math.max(0, Math.floor(Number(amount) || 0));
   await db.transaction('rw', db.events, async () => {
     const evt = await db.events.get(eventId);
-    if (!evt) throw new Error('找不到場次');
+    if (!evt) throw new Error(t('db.noEvent'));
     await db.events.update(eventId, { cashFloats: { ...(evt.cashFloats ?? {}), [dateKey]: n } });
   });
   return n;
@@ -334,7 +357,7 @@ export async function commitSaleTx(tx, { allowOver = false } = {}) {
       const dup = await db.transactions.where('eventId').equals(tx.eventId)
         .filter((x) => !isVoided(x) && x.platform === tx.platform && x.externalOrderId === tx.externalOrderId)
         .first();
-      if (dup) throw new Error(`${tx.platform} 訂單 ${tx.externalOrderId} 已經登記過了（#${dup.receiptNo ?? '—'}）`);
+      if (dup) throw new Error(tf('db.duplicateOnline', { platform: tx.platform, externalOrderId: tx.externalOrderId, receiptNo: dup.receiptNo ?? '—' }));
     }
     if (!allowOver) await assertAvailable(txStockUsage(tx));
     const stockDeducted = await deductStock(txStockUsage(tx));
@@ -350,9 +373,9 @@ export async function commitSaleTx(tx, { allowOver = false } = {}) {
 export async function commitPreorderPickup(preorderTx, addOnTx = null) {
   return db.transaction('rw', db.products, db.preOrders, db.transactions, db.events, async () => {
     const po = await db.preOrders.get(preorderTx.preorderId);
-    if (!po) throw new Error('找不到這張預購單');
-    if (po.status === 'collected') throw new Error('這張預購單已經取件了');
-    if (po.status === 'cancelled') throw new Error('這張預購單已經取消了');
+    if (!po) throw new Error(t('db.noPreorder'));
+    if (po.status === 'collected') throw new Error(t('db.alreadyCollected'));
+    if (po.status === 'cancelled') throw new Error(t('db.alreadyCancelled'));
 
     const stockDeducted = await deductStock(txStockUsage(preorderTx));
     await db.transactions.add({ ...preorderTx, stockDeducted });
@@ -380,12 +403,12 @@ const PREORDER_TABLES = () => [db.preOrders, db.products, db.events];
 export async function savePreorder(po, { allowOver = false } = {}) {
   return db.transaction('rw', PREORDER_TABLES(), async () => {
     const existing = await db.preOrders.get(po.id);
-    if (existing && existing.status !== 'pending') throw new Error('只有未取件的預購單可以修改');
+    if (existing && existing.status !== 'pending') throw new Error(t('db.editPendingOnly'));
 
     if (String(po.orderId ?? '').trim()) {
       const siblings = await db.preOrders.where('eventId').equals(po.eventId).toArray();
       const dup = siblings.find((x) => x.id !== po.id && x.status !== 'cancelled' && preorderKey(x) === preorderKey(po));
-      if (dup) throw new Error(`訂單編號 ${po.orderId} 已經有了（${dup.buyerName}）`);
+      if (dup) throw new Error(tf('db.duplicatePreorder', { orderId: po.orderId, buyerName: dup.buyerName }));
     }
     if (!allowOver) await assertAvailable(txStockUsage(po), { excludePreorderId: po.id });
 
@@ -397,8 +420,8 @@ export async function savePreorder(po, { allowOver = false } = {}) {
 export async function cancelPreorder(id) {
   return db.transaction('rw', db.preOrders, async () => {
     const po = await db.preOrders.get(id);
-    if (!po) throw new Error('找不到這張預購單');
-    if (po.status !== 'pending') throw new Error('只有未取件的預購單可以取消');
+    if (!po) throw new Error(t('db.noPreorder'));
+    if (po.status !== 'pending') throw new Error(t('db.cancelPendingOnly'));
     await db.preOrders.update(id, { status: 'cancelled', cancelledAt: Date.now() });
   });
 }
@@ -407,8 +430,8 @@ export async function cancelPreorder(id) {
 export async function restorePreorder(id) {
   return db.transaction('rw', db.preOrders, async () => {
     const po = await db.preOrders.get(id);
-    if (!po) throw new Error('找不到這張預購單');
-    if (po.status !== 'cancelled') throw new Error('這張預購單沒有被取消');
+    if (!po) throw new Error(t('db.noPreorder'));
+    if (po.status !== 'cancelled') throw new Error(t('db.notCancelled'));
     await db.preOrders.update(id, { status: 'pending', cancelledAt: null });
   });
 }
@@ -428,8 +451,8 @@ export async function importPreorders(eventId, list) {
 export async function voidTransaction(txId, { reason = '' } = {}) {
   return db.transaction('rw', db.transactions, db.products, db.preOrders, async () => {
     const tx = await db.transactions.get(txId);
-    if (!tx) throw new Error('找不到這筆交易');
-    if (isVoided(tx)) throw new Error('這筆交易已經作廢過了');
+    if (!tx) throw new Error(t('db.noTx'));
+    if (isVoided(tx)) throw new Error(t('db.alreadyVoided'));
 
     for (const [productId, qty] of txStockToReturn(tx)) {
       const prod = await db.products.get(productId);

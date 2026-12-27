@@ -1,3 +1,4 @@
+import { t, tf } from '../i18n/t.js'
 import { useEffect, useState } from 'react'
 import { getAccessToken, backupToDrive, restoreFromDrive } from '../lib/googleDrive'
 import { exportAllData } from '../db'
@@ -6,20 +7,20 @@ import {
   listSafetySnapshots, restoreSafetySnapshot, restoreWithSafety,
 } from '../lib/safetyBackup.js'
 import { downloadArrayBuffer } from '../lib/exportXlsx.js'
-import { getTaipeiDateKey, getTaipeiTimeHMS } from '../lib/dateTaipei.js'
+import { getDateKey, getTimeHMS } from '../lib/zonedTime.js'
 import Button from './Button.jsx'
 import FilePickerButton from './FilePickerButton.jsx'
-import { border, ui } from '../lib/uiPalette.js'
+import { border, kit } from '../lib/uiPalette.js'
 
-const CONFIRM_RESTORE = '還原會覆蓋目前所有資料，確定繼續？\n（會先自動保留一份目前的資料，選錯了可以復原）'
+const CONFIRM_RESTORE = t('backup.confirmRestore')
 
 function errorText(e) {
-  return e instanceof Error && e.message ? e.message : '未知錯誤'
+  return e instanceof Error && e.message ? e.message : t('common.unknownError')
 }
 
 function formatSavedAt(ms) {
   const d = new Date(ms)
-  return `${getTaipeiDateKey(d)} ${getTaipeiTimeHMS(d).slice(0, 5)}`
+  return `${getDateKey(d)} ${getTimeHMS(d).slice(0, 5)}`
 }
 
 /** rescue：救援畫面用。資料可能已經壞掉，不提供雲端備份，避免蓋掉雲端那份好的 */
@@ -46,14 +47,14 @@ export default function BackupRestore({ rescue = false }) {
     } catch (e) {
       console.error(e)
       setStatus('error')
-      setMessage(`❌ ${failText}：${errorText(e)}`)
+      setMessage(`${failText}：${errorText(e)}`)
     }
     await listSafetySnapshots().then(setSnapshots).catch((e) => console.error(e))
   }
 
   function doneText(data, okText) {
     const problem = findBackupProblem(data)
-    return problem ? `${okText}\n⚠️ 但這份備份之後可能無法還原，請先修正：${problem}` : okText
+    return problem ? tf('backup.withProblem', { okText, problem }) : okText
   }
 
   /** 還原：保留不了目前資料時，問過使用者才繼續 */
@@ -62,89 +63,90 @@ export default function BackupRestore({ rescue = false }) {
       await restoreWithSafety(data)
     } catch (e) {
       if (e?.code !== SAFETY_FAILED) throw e
-      if (!window.confirm(`${e.message}。\n繼續還原的話，目前的資料會救不回來，確定要繼續？`)) return null
+      if (!window.confirm(tf('backup.confirmNoSnapshot', { message: e.message }))) return null
       await restoreWithSafety(data, { skipSafety: true })
     }
     setNeedReload(true)
-    return '✅ 還原成功！請按下方按鈕重新載入。'
+    return t('backup.restored')
   }
 
   function handleDriveBackup() {
-    return run('備份中⋯', '備份失敗', async () => {
+    return run(t('backup.saving'), t('backup.saveFailed'), async () => {
       const token = await getAccessToken()
       const data = await exportAllData()
       await backupToDrive(data, token)
-      return doneText(data, '✅ 備份成功！資料已存到 Google Drive')
+      return doneText(data, t('backup.savedToDrive'))
     })
   }
 
   function handleDriveRestore() {
     if (!window.confirm(CONFIRM_RESTORE)) return
-    run('還原中⋯', '還原失敗', async () => restore(await restoreFromDrive(await getAccessToken())))
+    run(t('backup.restoring'), t('backup.restoreFailed'), async () => restore(await restoreFromDrive(await getAccessToken())))
   }
 
   function handleFileBackup() {
-    return run('匯出中⋯', '匯出失敗', async () => {
+    return run(t('backup.exporting'), t('backup.exportFailed'), async () => {
       const data = await exportAllData()
       const name = backupFileName()
       downloadArrayBuffer(JSON.stringify(data, null, 2), name, 'application/json')
-      return doneText(data, `✅ 已匯出 ${name}`)
+      return doneText(data, tf('backup.exported', { name }))
     })
   }
 
   function handleFileRestore(file) {
     if (!window.confirm(CONFIRM_RESTORE)) return
-    run('讀取檔案中⋯', '還原失敗', async () => {
+    run(t('backup.reading'), t('backup.restoreFailed'), async () => {
       let data
       try {
         data = JSON.parse(await file.text())
       } catch {
-        throw new Error('這個檔案不是 JSON 備份檔')
+        throw new Error(t('backup.notJson'))
       }
       return restore(data)
     })
   }
 
   function handleUndo(snap) {
-    if (!window.confirm(`要回到 ${formatSavedAt(snap.savedAt)} 還原前的資料嗎？\n（目前的資料也會先保留一份）`)) return
-    run('復原中⋯', '復原失敗', async () => {
+    if (!window.confirm(tf('backup.confirmUndo', { formatSavedAt: formatSavedAt(snap.savedAt) }))) return
+    run(t('backup.undoing'), t('backup.undoFailed'), async () => {
       await restoreSafetySnapshot(snap.id)
       setNeedReload(true)
-      return '✅ 已復原！請按下方按鈕重新載入。'
+      return t('backup.undone')
     })
   }
 
-  const caption = { fontSize: 12, color: ui.muted, fontWeight: 600, marginBottom: 8 }
-  const hint = { fontSize: 12, color: ui.muted, fontWeight: 500, marginBottom: 10, lineHeight: 1.6 }
+  const heading = { ...kit.h2, fontSize: 16, marginBottom: 4 }
+  const hint = { ...kit.caption, marginBottom: 12 }
 
   return (
-    <div style={{ padding: '4px 0 0' }}>
+    <div>
 
       {/* Google Drive */}
-      <div style={caption}>Google Drive 備份</div>
-      <div style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
+      <div style={heading}>{t('backup.driveTitle')}</div>
+      <div style={hint}>{t('backup.driveHint')}</div>
+      <div style={{ display: 'flex', gap: 10, marginBottom: 28, flexWrap: 'wrap' }}>
         {rescue ? null : (
           <Button variant="primary" onClick={handleDriveBackup} disabled={busy}>
-            備份到 Google Drive
+            {t('backup.toDrive')}
           </Button>
         )}
-        <Button variant="success" onClick={handleDriveRestore} disabled={busy}>
-          從 Google Drive 還原
+        <Button variant="secondary" onClick={handleDriveRestore} disabled={busy}>
+          {t('backup.fromDrive')}
         </Button>
       </div>
 
       {/* 本地檔案 */}
-      <div style={caption}>備份檔（.json）</div>
+      <div style={heading}>{t('backup.fileTitle')}</div>
       <div style={hint}>
-        沒有網路也能備份。備份檔裡有買家資料，請自己保管好。還原會覆蓋目前所有資料。
+        {t('backup.fileHint')}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 12 }}>
-        <Button variant="primary" onClick={handleFileBackup} disabled={busy}>
-          匯出備份檔
+        <Button variant="secondary" onClick={handleFileBackup} disabled={busy}>
+          {t('backup.exportFile')}
         </Button>
         <FilePickerButton
           accept=".json,application/json"
-          label="選擇備份檔還原"
+          label={t('backup.chooseFile')}
           disabled={busy}
           onSelect={handleFileRestore}
         />
@@ -155,15 +157,8 @@ export default function BackupRestore({ rescue = false }) {
         <div
           role="status"
           style={{
-            marginTop: 16,
-            padding: '10px 12px',
-            border: border.solidSm,
-            borderRadius: 10,
-            fontWeight: 700,
-            whiteSpace: 'pre-line',
-            overflowWrap: 'anywhere',
-            background: status === 'error' ? ui.rose : status === 'loading' ? ui.white : ui.teal,
-            color: status === 'error' ? ui.white : ui.ink,
+            ...kit.notice(status === 'error' ? 'error' : status === 'loading' ? 'info' : 'ok'),
+            marginTop: 16, fontWeight: 700, whiteSpace: 'pre-line', overflowWrap: 'anywhere',
           }}
         >
           {message}
@@ -171,31 +166,31 @@ export default function BackupRestore({ rescue = false }) {
       )}
       {needReload && !busy ? (
         <Button variant="primary" onClick={() => window.location.reload()} style={{ marginTop: 12 }}>
-          重新載入
+          {t('common.reload')}
         </Button>
       ) : null}
 
       {/* 還原點 */}
       {snapshots.length > 0 ? (
-        <div style={{ marginTop: 20 }}>
-          <div style={caption}>還原前自動保留的資料</div>
-          <div style={hint}>還原錯檔案時可以從這裡救回來。只存在這台裝置，最多留 3 份。</div>
+        <div style={{ marginTop: 28 }}>
+          <div style={heading}>{t('backup.snapshotTitle')}</div>
+          <div style={hint}>{t('backup.snapshotHint')}</div>
           {snapshots.map((s) => (
             <div
               key={s.id}
               style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
-                padding: '8px 0', borderTop: `1px solid ${ui.lineSoft}`,
+                padding: '10px 0', borderTop: border.line,
               }}
             >
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 800, fontSize: 13 }}>{formatSavedAt(s.savedAt)}</div>
-                <div style={{ fontSize: 12, color: ui.muted, fontWeight: 600 }}>
-                  交易 {s.counts.transactions} 筆・預購 {s.counts.preOrders} 筆・商品 {s.counts.products} 個
+                <div style={{ fontWeight: 700 }}>{formatSavedAt(s.savedAt)}</div>
+                <div style={kit.caption}>
+                  {tf('backup.counts', { tx: s.counts.transactions, preorder: s.counts.preOrders, product: s.counts.products })}
                 </div>
               </div>
               <Button variant="secondary" size="sm" onClick={() => handleUndo(s)} disabled={busy}>
-                復原
+                {t('backup.undo')}
               </Button>
             </div>
           ))}

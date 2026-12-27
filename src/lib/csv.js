@@ -1,3 +1,4 @@
+import { t, tf } from '../i18n/t.js';
 import { createUUID } from '../db.js';
 import { hasRequiredFields, parseCleanCsv, pickField } from './csvImport.js';
 
@@ -22,7 +23,7 @@ export function parsePreordersCsvText(text, { productByName, eventId, expectedEv
   const rowErrors = [];
   const warnings = [];
 
-  if (rows.length === 0) headerErrors.push('CSV 內容為空。');
+  if (rows.length === 0) headerErrors.push(t('import.empty'));
 
   const missing = hasRequiredFields(fields, [
     ['buyer_name', 'buyerName'],
@@ -32,9 +33,9 @@ export function parsePreordersCsvText(text, { productByName, eventId, expectedEv
     ['unit_price', 'unitPrice'],
     ['paid_amount', 'paidAmount', 'deposit_paid', 'depositPaid'],
   ]);
-  missing.forEach((key) => headerErrors.push(`缺少必要欄位: ${key}`));
+  missing.forEach((key) => headerErrors.push(tf('import.missing', { key })));
   if (errors.length > 0) {
-    headerErrors.push(`CSV 結構異常: ${errors[0]?.message ?? '未知錯誤'}`);
+    headerErrors.push(tf('import.badStructure', { reason: errors[0]?.message ?? t('common.unknownError') }));
   }
 
   if (headerErrors.length > 0) {
@@ -55,7 +56,7 @@ export function parsePreordersCsvText(text, { productByName, eventId, expectedEv
       return normalized !== expectedNameNorm && normalized !== expectedIdNorm;
     });
     if (mismatch) {
-      headerErrors.push(`CSV 的場次名稱與目前選擇的場次「${expectedEventName}」不一致，請確認後重新匯入。`);
+      headerErrors.push(tf('import.wrongEvent', { expectedEventName }));
       return { preOrders: [], headerErrors, rowErrors, warnings };
     }
   }
@@ -81,15 +82,15 @@ export function parsePreordersCsvText(text, { productByName, eventId, expectedEv
     const balanceDueField = pickField(r, ['balance_due', 'balanceDue']);
 
     if (!buyerName || !phoneLast5 || !itemName || !Number.isFinite(itemQty) || itemQty <= 0) {
-      rowErrors.push(`第 ${line} 行：buyer_name/phone_last5/item_name 或 item_qty 不正確。`);
+      rowErrors.push(tf('import.badRow', { line }));
       return;
     }
     if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-      rowErrors.push(`第 ${line} 行：unit_price 不正確。`);
+      rowErrors.push(tf('import.badUnitPrice', { line }));
       return;
     }
     if (!Number.isFinite(paidAmount) || paidAmount < 0) {
-      rowErrors.push(`第 ${line} 行：paid_amount 不正確。`);
+      rowErrors.push(tf('import.badPaid', { line }));
       return;
     }
 
@@ -99,7 +100,7 @@ export function parsePreordersCsvText(text, { productByName, eventId, expectedEv
         : unitPrice * itemQty;
 
     if (!Number.isFinite(totalPrice) || totalPrice < 0) {
-      rowErrors.push(`第 ${line} 行：total_price 不正確。`);
+      rowErrors.push(tf('import.badTotal', { line }));
       return;
     }
 
@@ -109,22 +110,22 @@ export function parsePreordersCsvText(text, { productByName, eventId, expectedEv
         : totalPrice - paidAmount;
 
     if (!Number.isFinite(balanceDue)) {
-      rowErrors.push(`第 ${line} 行：balance_due 不正確。`);
+      rowErrors.push(tf('import.badBalance', { line }));
       return;
     }
     if (balanceDue < 0) {
-      rowErrors.push(`第 ${line} 行：balance_due 出現負值（檢查 paid_amount/total_price）。`);
+      rowErrors.push(tf('import.negativeBalance', { line }));
       return;
     }
 
     const prod = productMap.get(normalizeName(itemName)) ?? productMap.get(itemName) ?? null;
     if (!prod) {
-      warnings.push(`第 ${line} 行：找不到商品「${itemName}」，此項將不匯入並避免結帳/扣庫存出錯。`);
+      warnings.push(tf('import.noProduct', { line, itemName }));
       return;
     }
     if ((prod.type ?? 'single') === 'bundle') {
       // 預購 CSV 不支援套組選款：只扣套組本身的庫存，內容物要在 App 裡修改預購單補選
-      warnings.push(`第 ${line} 行：⚠️『${itemName}』是套組，內容物不會自動扣庫存。請打開這張預購按「修改」，移除套組後重新加入並選好內容物。`);
+      warnings.push(tf('import.isBundle', { line, itemName }));
     }
 
     const orderKey = orderId ? orderId : `${buyerName}__${phoneLast5}`;

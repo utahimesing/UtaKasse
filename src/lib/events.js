@@ -4,18 +4,21 @@
  * 「電商銷售」是內建的固定場次：給手動登記的電商訂單用，永遠不能設成營業中、不能編輯或封存。
  * 姬帳同一時間只有一個營業中的場次，所以電商不能做成一般場次，否則切過去忘了切回來，現場的帳會記錯。
  */
+import { t } from '../i18n/t.js';
+import { withRegion } from './region.js';
+
 export const ONLINE_EVENT_ID = 'evt-online';
 
 export function makeOnlineEvent() {
-  return {
+  return withRegion({
     id: ONLINE_EVENT_ID,
-    name: '電商銷售',
+    name: t('event.online'),
     kind: 'online',
-    date: '長期',
+    date: t('event.onlineDate'),
     status: 'inactive',
     archived: false,
     createdAt: 0,
-  };
+  });
 }
 
 export function isOnlineEvent(evt) {
@@ -31,10 +34,6 @@ export function boothEvents(events) {
 export function sortEventsForSelect(events) {
   const list = events ?? [];
   return [...boothEvents(list), ...list.filter(isOnlineEvent)];
-}
-
-export function eventOptionLabel(evt) {
-  return isOnlineEvent(evt) ? evt.name : `${evt.name}（${evt.date}）`;
 }
 
 /** 還原舊備份或升級時補上電商場次；已經有的話只確保它不會變成營業中 */

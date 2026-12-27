@@ -1,8 +1,13 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import pkg from './package.json' with { type: 'json' }
 
 export default defineConfig({
+  define: {
+    // 設定頁最下面顯示的版本號，直接讀 package.json，不用另外改
+    'import.meta.env.APP_VERSION': JSON.stringify(`v${pkg.version}`),
+  },
   server: {
     host: true,
   },
@@ -20,8 +25,8 @@ export default defineConfig({
         name: '姬帳 UtaKasse',
         short_name: 'UtaKasse',
         description: '同人場記帳 App',
-        theme_color: '#FF9F1C',
-        background_color: '#CBF3F0',
+        theme_color: '#174A41',
+        background_color: '#FFFFFF',
         display: 'standalone',
         start_url: '/',
         scope: '/',

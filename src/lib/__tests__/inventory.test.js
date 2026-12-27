@@ -1,3 +1,4 @@
+import { withRegion } from '../region.js';
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
 import db, {
@@ -9,8 +10,7 @@ import { ONLINE_EVENT_ID, makeOnlineEvent } from '../events.js';
 import { STOCK_SHORT, availableOf, buildReservations, describeBuyers, listOverbooked } from '../inventory.js';
 import { addProductLine, itemsFromLines, linesFromItems, linesTotal, setQty } from '../orderDraft.js';
 import { parsePreordersCsvText } from '../csv.js';
-import { calcTodayRevenueSummaryForEventDate } from '../reporting.js';
-import { buildSummaryModel } from '../reportModel.js';
+import { buildSalesReport } from '../salesReport.js';
 
 const product = (id, stock, extra = {}) => ({ id, name: `商品${id}`, price: 100, stock, archived: false, isNew: false, categoryIds: [], ...extra });
 const item = (productId, qty, extra = {}) => ({ productId, productName: `商品${productId}`, qty, unitPrice: 100, ...extra });
@@ -178,9 +178,11 @@ describe('電商登記', () => {
     const tx = online('o1', [item('a', 2)], { grossAmount: 200, subtotal: 180, discounts: [{ ruleId: 'online-discount', ruleName: '平台折扣', times: 1, amount: 20 }] });
     await commitSaleTx(tx);
     const transactions = await db.transactions.toArray();
-    expect(calcTodayRevenueSummaryForEventDate({ dateKey: '2026-12-27', transactions })).toMatchObject({ todayRealTotal: 0, onlineStoreTotal: 180, onlineStoreCount: 1, allTotal: 180 });
-    const { totals } = buildSummaryModel({ dateKey: '2026-12-27', transactions, products: await db.products.toArray(), categories: [] });
-    expect(totals.goodsTotal - totals.discountTotal).toBe(totals.allTotal);
+    const r = buildSalesReport({ period: '2026-12-27', transactions, products: await db.products.toArray(), categories: [] });
+    expect(r.onsite.total).toBe(0);
+    expect(r.offsite).toMatchObject({ onlineTotal: 180, onlineCount: 1, platforms: [{ name: '賣貨便', amount: 180, count: 1 }] });
+    expect(r.total).toBe(180);
+    expect(r.mismatches).toEqual([]);
   });
 });
 
@@ -190,18 +192,18 @@ describe('電商銷售場次與備份', () => {
     expect((await db.events.toArray()).map((e) => [e.id, e.status])).toEqual([[ONLINE_EVENT_ID, 'inactive'], ['old', 'active']]);
   });
 
-  it('v6 匯出 → 還原，取消的單與電商交易都在', async () => {
+  it('v7 匯出 → 還原，取消的單與電商交易都在', async () => {
     await savePreorder(order('p1', [item('a', 1)]));
     await cancelPreorder('p1');
     await commitSaleTx(online('o1', [item('a', 1)], { externalOrderId: 'X1' }));
     const data = JSON.parse(JSON.stringify(await exportAllData()));
-    expect(data.version).toBe(6);
+    expect(data.version).toBe(7);
     expect(() => validateBackupPayload(data)).not.toThrow();
     await importAllData(data);
     const after = await exportAllData();
     expect(after.preOrders).toEqual(data.preOrders);
     expect(after.transactions).toEqual(data.transactions);
-    expect(after.events).toEqual(data.events);
+    expect(after.events).toEqual(data.events.map(withRegion)); // 還原時補上幣別與時區
   });
 
   it('清空後重新建立：有範例場次，也有電商場次', async () => {

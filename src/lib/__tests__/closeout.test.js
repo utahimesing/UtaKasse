@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { pickDefaultPaymentId, quickCashOptions } from '../cash.js';
-import { buildCloseoutModel } from '../reportModel.js';
-import { getTaipeiNextMidnightMs } from '../dateTaipei.js';
+import { buildSalesReport } from '../salesReport.js';
+import { getNextMidnightMs } from '../zonedTime.js';
 
 const CASH = { id: 'pm-cash', name: '現金', isCash: true };
 const LINE = { id: 'pm-line', name: 'LINE Pay', isCash: false };
@@ -69,43 +69,43 @@ describe('收攤對帳', () => {
     { id: 'f', date: '2026-10-05', createdAt: 6, type: 'sale', subtotal: 200, payments: pay(CASH),
       items: [{ productId: 'pa', productName: '海報A', qty: 1, unitPrice: 200 }] },
   ];
-  const m = buildCloseoutModel({ dateKey: D, transactions: txs, products, categories });
+  const m = buildSalesReport({ period: D, transactions: txs, products, categories });
+  const rows = m.products.groups.flatMap((g) => g.rows);
 
-  it('收款方式拆分：現金在前，預購B尾款算進去，預購A／作廢／別天不算', () => {
-    expect(m.payments).toEqual([
+  it('收款方式拆分：現金在前，預購尾款算進去，已付清／作廢／別天不算', () => {
+    expect(m.onsite.methods).toEqual([
       { name: '現金', isCash: true, amount: 500, count: 2 },
       { name: 'LINE Pay', isCash: false, amount: 450, count: 1 },
     ]);
-    expect(m.cashTotal).toBe(500);
-    expect(m.electronicTotal).toBe(450);
-    expect(m.realTotal).toBe(950);
+    expect(m.onsite).toMatchObject({ cash: 500, total: 950, saleTotal: 850, balanceTotal: 100, count: 3 });
     expect(m.discountTotal).toBe(50);
   });
 
-  it('商品出貨：含套組內容物與預購取件，附上現在庫存', () => {
-    const byName = Object.fromEntries(m.products.map((p) => [p.name, p]));
-    expect(byName['海報A']).toMatchObject({ shipped: 2 + 1 + 1, stock: 7, isBundle: false });
-    expect(byName['海報B']).toMatchObject({ shipped: 1 + 1, stock: null });
-    expect(byName['大套組']).toMatchObject({ shipped: 1, stock: 0, isBundle: true });
+  it('商品交出數量：含套組內容物與預購取件，附上現在庫存', () => {
+    const byName = Object.fromEntries(rows.map((p) => [p.name, p]));
+    expect(byName['海報A']).toMatchObject({ onsite: 2, preorder: 1, inBundle: 1, qty: 3, shipped: 4, stock: 7, isBundle: false });
+    expect(byName['海報B']).toMatchObject({ preorder: 1, inBundle: 1, shipped: 2, stock: null });
+    expect(byName['大套組']).toMatchObject({ onsite: 1, shipped: 1, stock: 0, isBundle: true });
   });
 
-  it('排序照類別再照商品順序；件數不重複算套組本身', () => {
-    expect(m.products.map((p) => p.name)).toEqual(['海報A', '海報B', '大套組']);
-    expect(m.shippedTotal).toBe(4 + 2);
+  it('依類別分組、沒有類別的排最後；件數不重複算套組本身', () => {
+    expect(m.products.groups.map((g) => [g.name, g.rows.map((r) => r.name)])).toEqual([['海報', ['海報A', '海報B']], ['未分類', ['大套組']]]);
+    expect(m.products.totals.shipped).toBe(4 + 2);
+    expect(m.products.hasBundles).toBe(true);
   });
 
   it('沒有交易 → 空的但不會壞', () => {
-    const empty = buildCloseoutModel({ dateKey: '2020-01-01', transactions: txs, products, categories });
-    expect(empty.payments).toEqual([]);
-    expect(empty.realTotal).toBe(0);
-    expect(empty.products).toEqual([]);
-    expect(empty.shippedTotal).toBe(0);
+    const empty = buildSalesReport({ period: '2020-01-01', transactions: txs, products, categories });
+    expect(empty.onsite.methods).toEqual([]);
+    expect(empty.total).toBe(0);
+    expect(empty.products.groups).toEqual([]);
+    expect(empty.lines).toEqual([]);
   });
 });
 
 describe('午夜計時器', () => {
   it('台北 23:59:59 → 約 2 秒後；00:00:00 → 約 24 小時後，永遠 ≥ 1 秒', () => {
-    expect(getTaipeiNextMidnightMs(new Date('2026-10-03T15:59:59Z'))).toBe(2000);
-    expect(getTaipeiNextMidnightMs(new Date('2026-10-03T16:00:00Z'))).toBe(24 * 3600 * 1000 + 1000);
+    expect(getNextMidnightMs(new Date('2026-10-03T15:59:59Z'))).toBe(2000);
+    expect(getNextMidnightMs(new Date('2026-10-03T16:00:00Z'))).toBe(24 * 3600 * 1000 + 1000);
   });
 });

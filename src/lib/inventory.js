@@ -8,9 +8,13 @@
  * - 封存場次的預購單不保留（畫面上已經看不到，否則庫存會被看不見的單卡住）。
  * - 可賣量可能是負數，代表預購收太多，不夠給。
  */
+import { tf } from '../i18n/t.js';
 import { txStockUsage } from './voidTx.js';
 
 export const STOCK_SHORT = 'STOCK_SHORT';
+
+/** 剩這個數量以下就標成「快賣完」 */
+export const LOW_STOCK = 5;
 
 /** @returns Map<商品id, { qty, buyers: [{ name, qty }] }> */
 export function buildReservations(preOrders, events, { excludeId = null } = {}) {
@@ -75,7 +79,7 @@ export function listOverbooked(products, reservations) {
 }
 
 export function describeShortages(shortages) {
-  return shortages.map((s) => `${s.name} 只剩 ${s.available} 個可賣，這次要 ${s.need} 個`).join('；');
+  return shortages.map((s) => tf('stock.short', { name: s.name, available: s.available, need: s.need })).join('；');
 }
 
 export function makeStockShortError(shortages) {
@@ -89,7 +93,7 @@ export function makeStockShortError(shortages) {
 export function describeBuyers(productId, reservations, max = 2) {
   const names = [...new Set((reservations?.get(productId)?.buyers ?? []).map((b) => b.name).filter(Boolean))];
   if (names.length <= max) return names.join('、');
-  return `${names.slice(0, max).join('、')} 等 ${names.length} 人`;
+  return tf('stock.moreBuyers', { join: names.slice(0, max).join('、'), length: names.length });
 }
 
 // ─── 預購匯入：避免同一份 CSV 匯入兩次 ─────────────────────

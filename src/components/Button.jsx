@@ -1,60 +1,43 @@
 import { forwardRef } from 'react';
-import { buttonVariants, radius, fontSize, ui } from '../lib/uiPalette.js';
+import { buttonVariants, radius } from '../lib/uiPalette.js';
 
 const sizes = {
-  sm: { fontSize: fontSize.sm, padding: '8px 14px',  borderRadius: radius.md },
-  md: { fontSize: fontSize.md, padding: '11px 20px', borderRadius: radius.md },
-  lg: { fontSize: fontSize.lg, padding: '15px 28px', borderRadius: radius.lg },
+  sm: { fontSize: 14, padding: '8px 14px', minHeight: 44 },
+  md: { fontSize: 15, padding: '10px 16px', minHeight: 46 },
+  lg: { fontSize: 18, padding: '12px 18px', minHeight: 54, borderRadius: radius.lg, fontWeight: 800 },
 };
 
 const base = {
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-  gap: 7, fontFamily: 'inherit', fontWeight: 700, minHeight: 44,
-  cursor: 'pointer', outline: 'none', whiteSpace: 'nowrap', lineHeight: 1.2,
-  transition: 'transform 0.08s ease, box-shadow 0.08s ease, background 0.15s ease',
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+  boxSizing: 'border-box', borderRadius: radius.md, fontFamily: 'inherit', fontWeight: 700, lineHeight: 1.25, cursor: 'pointer',
 };
 
-function Spinner({ light }) {
-  if (typeof document !== 'undefined' && !document.getElementById('_btn_kf')) {
-    const s = document.createElement('style');
-    s.id = '_btn_kf';
-    s.textContent = '@keyframes _bspin{to{transform:rotate(360deg)}}';
-    document.head.appendChild(s);
-  }
+function Spinner() {
   return (
     <span style={{
-      width: 14, height: 14, borderRadius: '50%', flexShrink: 0,
-      border: `2px solid ${light ? ui.white : ui.ink}`,
-      borderTopColor: 'transparent',
-      animation: '_bspin 0.7s linear infinite',
-      display: 'inline-block',
+      width: 16, height: 16, borderRadius: '50%', flexShrink: 0, border: '2px solid currentColor',
+      borderTopColor: 'transparent', animation: 'spin 0.7s linear infinite',
     }} />
   );
 }
 
+/**
+ * variant：cta（橘，一個畫面最多一顆）｜primary（墨綠實心）｜secondary（墨綠外框）
+ *          ｜destructive（紅外框）｜destructiveFilled（紅實心，二次確認用）
+ */
 const Button = forwardRef(function Button(
-  { variant = 'primary', size = 'md', loading = false, success = false,
-    disabled = false, leftIcon, rightIcon, children, style: extraStyle, ...props },
-  ref
+  { variant = 'primary', size = 'md', loading = false, disabled = false, block = false, leftIcon, children, style, ...props },
+  ref,
 ) {
-  const resolvedVariant = success ? 'success' : variant;
-  const isDisabled = disabled || loading;
-  const spinnerLight = resolvedVariant === 'destructiveFilled';
-
+  const off = disabled || loading;
   return (
     <button
-      ref={ref} type="button" disabled={isDisabled}
-      style={{
-        ...base, ...sizes[size],
-        ...(isDisabled ? buttonVariants.disabled : buttonVariants[resolvedVariant]),
-        ...extraStyle,
-      }}
+      ref={ref} type="button" disabled={off}
+      style={{ ...base, ...sizes[size], ...buttonVariants[off ? 'disabled' : variant], ...(block ? { width: '100%' } : null), ...style }}
       {...props}
     >
-      {loading && <Spinner light={spinnerLight} />}
-      {!loading && leftIcon}
+      {loading ? <Spinner /> : leftIcon}
       {children}
-      {!loading && rightIcon}
     </button>
   );
 });
