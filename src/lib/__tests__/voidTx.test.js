@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { isVoided, txStockUsage, normalizeVoidReason } from '../voidTx.js';
 import { buildSalesReport } from '../salesReport.js';
-import { buildTransactionsCsvText, buildSummaryCsvText } from '../reporting.js';
 
 const categories = [
   { id: 'c-poster', name: '海報', sortOrder: 1 },
@@ -74,20 +73,7 @@ describe('報表不計入作廢，另外列出', () => {
   });
   it('作廢紀錄保留原金額、內容與原因', () => {
     expect(r.voided).toHaveLength(2);
-    expect(r.voided[0]).toMatchObject({ receiptNo: 'BAD22', time: '10:05', name: '寫真書×2', amount: 1100, note: '原 NT$1100；結錯帳' });
+    expect(r.voided[0]).toMatchObject({ receiptNo: 'BAD22', time: '10:05', name: '寫真書×2', amount: 1100, note: '原 NT$1,100；結錯帳' });
     expect(r.voided[1]).toMatchObject({ receiptNo: '—', channel: '預購', payment: '訂金＋現金', amount: 120 });
-  });
-});
-
-describe('舊格式 CSV 也不計入作廢', () => {
-  it('流水帳 CSV 只有有效交易', () => {
-    const csv = buildTransactionsCsvText({ dateKey: D, transactions: txs });
-    expect(csv).toContain('OK111');
-    expect(csv).not.toContain('BAD22');
-    expect(csv.split('\n')).toHaveLength(2);
-  });
-  it('摘要 CSV 實收合計只有 220', () => {
-    const csv = buildSummaryCsvText({ dateKey: D, transactions: txs });
-    expect(csv).toContain('✦ 今日現場實收合計,,,,NT$220');
   });
 });

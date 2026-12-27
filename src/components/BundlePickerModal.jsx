@@ -1,42 +1,25 @@
 import { useMemo, useState } from 'react';
 import { t, tf } from '../i18n/t.js';
+import { CircleCheck, Minus } from 'lucide-react';
 import Button from './Button.jsx';
-import { ui, border, shadow, surface } from '../lib/uiPalette.js';
+import Sheet from './Sheet.jsx';
+import { useRegion } from '../lib/useRegion.js';
+import { icon, kit, radius, ui } from '../lib/uiPalette.js';
 import { remainingStock } from '../lib/cart.js';
 
 /**
  * 套組選款彈窗
  * - 每個欄位列出可選商品與剩餘庫存，售完的變灰
- * - 每欄選滿打 ✅，全部選滿「加入購物車」才能按
+ * - 每欄選滿打勾，全部選滿「加入購物車」才能按
  * - 固定內容物（欄位只有 1 個可選商品）自動選好
  * - 庫存合併檢查：單賣行、購物車裡其他套組、這個視窗內其他欄位選的，全部合併計算
  * - allowOver（訂單表單用）：訂單已經成立，賣完也要能選，由表單提醒超量
  */
-const S = {
-  scrim: { position: 'fixed', inset: 0, zIndex: 9990, ...surface.overlay, display: 'flex', alignItems: 'flex-end' },
-  sheet: {
-    width: '100%', boxSizing: 'border-box', ...surface.sheet, boxShadow: 'none',
-    maxHeight: '88vh', display: 'flex', flexDirection: 'column', background: ui.mint,
-  },
-  header: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 14px 10px 18px', ...surface.titleBar, flexShrink: 0 },
-  body: { overflowY: 'auto', padding: 16, flex: 1 },
-  slotCard: { ...surface.card, boxShadow: shadow.sm, padding: 12, marginBottom: 12 },
-  chip: (state) => ({
-    minHeight: 44, padding: '6px 12px', borderRadius: 10, fontWeight: 700, fontSize: 13,
-    cursor: state === 'disabled' ? 'not-allowed' : 'pointer', fontFamily: 'inherit',
-    border: state === 'disabled' ? `2px solid ${ui.disabledBorder}` : border.solidSm,
-    background: state === 'picked' ? ui.apricot : state === 'disabled' ? ui.disabledBg : ui.white,
-    color: state === 'disabled' ? ui.disabledText : ui.ink,
-    boxShadow: state === 'picked' ? shadow.sm : 'none',
-    display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, textAlign: 'left',
-  }),
-  minus: {
-    width: 36, height: 36, borderRadius: 999, border: border.solidSm, background: ui.white, color: ui.ink,
-    fontWeight: 800, fontSize: 18, cursor: 'pointer', lineHeight: 1, padding: 0,
-  },
-  footer: { padding: '12px 16px max(16px, env(safe-area-inset-bottom, 16px))', borderTop: border.solid, background: ui.white, flexShrink: 0 },
-  caption: { color: ui.muted, fontWeight: 600, fontSize: 12 },
-};
+const optionStyle = (picked, off) => ({
+  minHeight: 50, padding: '6px 14px', borderRadius: radius.md, textAlign: 'left', fontSize: 15, fontWeight: 700, color: off ? ui.disabledText : ui.ink,
+  background: picked ? ui.greenSoft : off ? ui.disabledBg : ui.fill, border: `2px solid ${picked ? ui.green : 'transparent'}`,
+  cursor: off ? 'not-allowed' : 'pointer', display: 'inline-flex', flexDirection: 'column', justifyContent: 'center',
+});
 
 function initialPicks(slots, poolOf) {
   const picks = {};
@@ -49,6 +32,7 @@ function initialPicks(slots, poolOf) {
 }
 
 export default function BundlePickerModal({ product, products, cart, getStock, onConfirm, onClose, allowOver = false }) {
+  const { price } = useRegion();
   const slots = useMemo(() => (Array.isArray(product?.bundleSlots) ? product.bundleSlots : []), [product]);
   const productsById = useMemo(() => new Map((products ?? []).map((p) => [p.id, p])), [products]);
 
@@ -112,65 +96,47 @@ export default function BundlePickerModal({ product, products, cart, getStock, o
   }
 
   return (
-    <div style={S.scrim} onClick={onClose}>
-      <div style={S.sheet} onClick={(e) => e.stopPropagation()}>
-        <div style={S.header}>
-          <div>
-            <div style={{ fontWeight: 800, fontSize: 17 }}>{t('bundle.title')}</div>
-            <div style={{ fontWeight: 700, fontSize: 13 }}>{product.name}・NT${product.price}</div>
-          </div>
-          <Button variant="secondary" size="sm" onClick={onClose} aria-label={t('common.close')}>✕</Button>
-        </div>
-
-        <div style={S.body}>
-          {bundleSoldOut ? (
-            <div style={{ ...S.slotCard, background: ui.apricot, fontWeight: 700 }}>{t('bundle.bundleSoldOut')}</div>
-          ) : null}
-          {slots.map((slot) => {
-            const need = Math.max(1, slot.pickQty ?? 1);
-            const got = countInSlot(slot.id);
-            const pool = poolOf(slot);
-            const fixed = pool.length === 1;
-            return (
-              <div key={slot.id} style={S.slotCard}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-                  <div style={{ fontWeight: 800, fontSize: 15 }}>
-                    {got >= need ? '✅ ' : ''}{slot.label || t('bundle.contents')}
+    <Sheet
+      title={product.name} subtitle={`${t('bundle.title')}・${price(product.price)}`} onClose={onClose} zIndex={2100}
+      footer={<Button variant="cta" size="lg" block disabled={!allFilled || bundleSoldOut} onClick={confirm}>{t('bundle.add')}</Button>}
+    >
+      {bundleSoldOut ? <div style={kit.notice('warn')}>{t('bundle.bundleSoldOut')}</div> : null}
+      {slots.map((slot) => {
+        const need = Math.max(1, slot.pickQty ?? 1);
+        const got = countInSlot(slot.id);
+        const pool = poolOf(slot);
+        const fixed = pool.length === 1;
+        return (
+          <div key={slot.id} style={kit.row}>
+            <div style={kit.split}>
+              <b style={{ fontSize: 16, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {got >= need ? <CircleCheck size={icon.button} color={ui.green} /> : null}{slot.label || t('bundle.contents')}
+              </b>
+              <span style={kit.caption}>{fixed ? t('bundle.fixed') : `${tf('bundle.pickN', { n: need })}（${got}/${need}）`}</span>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+              {pool.map((p) => {
+                const cnt = picks[slot.id]?.[p.id] ?? 0;
+                const rem = remainingFor(p.id);
+                const soldOut = !allowOver && typeof rem === 'number' && rem < 1 && cnt === 0;
+                return (
+                  <div key={p.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <button type="button" aria-pressed={cnt > 0} style={optionStyle(cnt > 0, soldOut)} disabled={soldOut || fixed} onClick={() => pick(slot, p.id)}>
+                      <span>{p.name}{cnt > 0 ? ` ×${cnt}` : ''}</span>
+                      <span style={{ ...kit.caption, color: 'inherit' }}>
+                        {typeof rem === 'number' ? (rem < 1 && cnt === 0 ? t('bundle.soldOut') : tf('bundle.remaining', { n: rem })) : t('bundle.unlimited')}
+                      </span>
+                    </button>
+                    {cnt > 0 && !fixed ? (
+                      <button type="button" style={{ ...kit.iconBtn, background: ui.fill }} onClick={() => unpick(slot, p.id)} aria-label={tf('common.minusOne', { name: p.name })}><Minus size={icon.button} /></button>
+                    ) : null}
                   </div>
-                  <div style={S.caption}>{fixed ? t('bundle.fixed') : `${tf('bundle.pickN', { n: need })}（${got}/${need}）`}</div>
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10, padding: '0 4px 4px 0' }}>
-                  {pool.map((p) => {
-                    const cnt = picks[slot.id]?.[p.id] ?? 0;
-                    const rem = remainingFor(p.id);
-                    const soldOut = !allowOver && typeof rem === 'number' && rem < 1 && cnt === 0;
-                    const state = cnt > 0 ? 'picked' : soldOut ? 'disabled' : 'idle';
-                    return (
-                      <div key={p.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <button type="button" style={S.chip(state)} disabled={soldOut || fixed} onClick={() => pick(slot, p.id)}>
-                          <span>{p.name}{cnt > 0 ? ` ×${cnt}` : ''}</span>
-                          <span style={S.caption}>
-                            {typeof rem === 'number' ? (rem < 1 && cnt === 0 ? t('bundle.soldOut') : tf('bundle.remaining', { n: rem })) : t('bundle.unlimited')}
-                          </span>
-                        </button>
-                        {cnt > 0 && !fixed ? (
-                          <button type="button" style={S.minus} onClick={() => unpick(slot, p.id)} aria-label="−">−</button>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        <div style={S.footer}>
-          <Button variant="primary" size="lg" disabled={!allFilled || bundleSoldOut} onClick={confirm} style={{ width: '100%' }}>
-            {t('bundle.add')}
-          </Button>
-        </div>
-      </div>
-    </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </Sheet>
   );
 }

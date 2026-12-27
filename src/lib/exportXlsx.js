@@ -2,12 +2,14 @@
  * Excel 報表匯出（v1.3.0 新格式；SheetJS CE，動態載入，離線可用）
  * 固定 3 張：總覽、商品統計、銷售明細；合攤可以再加「每個類別一張」。
  */
+import { t, tf } from '../i18n/t.js';
 import { splitLinesByCategory } from './salesReport.js';
 import { isSingleDay, periodFileTag, periodLabel } from './period.js';
-import { getTaipeiDateKey, getTaipeiTimeHMS } from './dateTaipei.js';
+import { getDateKey, getTimeHMS } from './zonedTime.js';
+import { DEFAULT_CURRENCY, regionOf } from './region.js';
 
 function sanitizeFileName(name) {
-  const raw = String(name ?? '').trim() || '場次';
+  const raw = String(name ?? '').trim() || t('event.fallback');
   return raw.replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_');
 }
 
@@ -93,49 +95,51 @@ function buildStylesXml() {
 const row = (height, ...cells) => ({ height, cells });
 const cell = (v, s, f) => ({ v, s, f });
 
-export function overviewSheet(report, { eventName, now = new Date() } = {}) {
+export function overviewSheet(report, { eventName, region = regionOf(null), now = new Date() } = {}) {
+  const exportedAt = `${getDateKey(now, region.timeZone)} ${getTimeHMS(now, region.timeZone).slice(0, 5)}`;
+  const unit = region.currency === DEFAULT_CURRENCY ? '' : tf('xlsx.unit', { currency: region.currency });
   const line = (label, amount, count) => row(21, cell(label, 'text'), cell(amount, 'num'), cell(count, 'num'));
   const total = (label, amount, count) => row(21, cell(label, 'subText'), cell(amount, 'subNum'), cell(count, 'subNum'));
   const head = (label, ...cols) => row(24, cell(label, 'head'), ...cols.map((c) => cell(c, 'headNum')));
   const gap = row(12);
 
   const rows = [
-    row(30, cell(eventName || '銷售報表', 'title')),
-    row(18, cell(`${periodLabel(report.period)}・${report.txCount} 筆交易・匯出時間 ${getTaipeiDateKey(now)} ${getTaipeiTimeHMS(now).slice(0, 5)}`, 'sub')),
+    row(30, cell(eventName || t('xlsx.title'), 'title')),
+    row(18, cell(tf('xlsx.subtitle', { period: periodLabel(report.period), n: report.txCount, time: exportedAt }) + unit, 'sub')),
     gap,
   ];
   const { onsite, offsite } = report;
   if (onsite.count > 0 || offsite.count === 0) {
-    rows.push(head('現場收到的錢', '金額', '筆數'));
+    rows.push(head(t('xlsx.onsite'), t('xlsx.amount'), t('xlsx.count')));
     for (const m of onsite.methods) rows.push(line(m.name, m.amount, m.count));
-    rows.push(total('現場合計（對錢箱用）', onsite.total, onsite.count), gap);
+    rows.push(total(t('xlsx.onsiteTotal'), onsite.total, onsite.count), gap);
   }
   if (offsite.count > 0) {
-    rows.push(head('場外已收的錢', '金額', '筆數'));
-    if (offsite.preorderCount > 0) rows.push(line('預購已付（含訂金）', offsite.preorderPaid, offsite.preorderCount));
-    for (const p of offsite.platforms) rows.push(line(`電商・${p.name}`, p.amount, p.count));
-    rows.push(total('場外合計', offsite.total, offsite.count), gap);
+    rows.push(head(t('xlsx.offsite'), t('xlsx.amount'), t('xlsx.count')));
+    if (offsite.preorderCount > 0) rows.push(line(t('xlsx.preorderPaid'), offsite.preorderPaid, offsite.preorderCount));
+    for (const p of offsite.platforms) rows.push(line(tf('xlsx.platform', { name: p.name }), p.amount, p.count));
+    rows.push(total(t('xlsx.offsiteTotal'), offsite.total, offsite.count), gap);
   }
-  rows.push(row(30, cell('總銷售額', 'grandText'), cell(report.total, 'grandNum'), cell('', 'grandText')));
+  rows.push(row(30, cell(t('xlsx.grandTotal'), 'grandText'), cell(report.total, 'grandNum'), cell('', 'grandText')));
   if (report.mismatches.length === 0) {
-    rows.push(row(21, cell('對帳檢查（跟商品金額比對）', 'text'), cell('相符', 'num'), cell('', 'text')));
+    rows.push(row(21, cell(t('xlsx.check'), 'text'), cell(t('xlsx.checkOk'), 'num'), cell('', 'text')));
   } else {
-    rows.push(line('有價差的交易（看下面單號）', report.mismatchTotal, report.mismatches.length));
-    for (const m of report.mismatches) rows.push(row(21, cell(`單號 ${m.receiptNo}`, 'text'), cell(m.amount, 'num'), cell('', 'text')));
+    rows.push(line(t('xlsx.mismatch'), report.mismatchTotal, report.mismatches.length));
+    for (const m of report.mismatches) rows.push(row(21, cell(tf('xlsx.receipt', { receiptNo: m.receiptNo }), 'text'), cell(m.amount, 'num'), cell('', 'text')));
   }
   if (report.voided.length > 0) {
-    rows.push(line('作廢（沒有算進上面）', report.voided.reduce((s, v) => s + v.amount, 0), report.voided.length));
+    rows.push(line(t('xlsx.voided'), report.voided.reduce((s, v) => s + v.amount, 0), report.voided.length));
   }
   if (report.days.length > 1) {
-    rows.push(gap, head('每天小計', '現場', '場外', '合計'));
+    rows.push(gap, head(t('xlsx.days'), t('xlsx.onsiteShort'), t('xlsx.offsiteShort'), t('xlsx.total')));
     for (const d of report.days) rows.push(row(21, cell(d.date, 'text'), cell(d.onsite, 'num'), cell(d.offsite, 'num'), cell(d.total, 'num')));
   }
-  return { name: '總覽', widths: [30, 14, 12, 14], rows };
+  return { name: t('xlsx.overview'), widths: [30, 14, 12, 14], rows };
 }
 
 function stockText(r) {
-  if (r.stock === undefined) return '已刪除';
-  return r.stock === null ? '不限' : r.stock;
+  if (r.stock === undefined) return t('xlsx.deleted');
+  return r.stock === null ? t('xlsx.unlimited') : r.stock;
 }
 
 export function productSheet(report) {
@@ -150,27 +154,27 @@ export function productSheet(report) {
     cell(label, 'text'), ...['', '', '', '', ''].map((v) => cell(v, 'text')), cell(amount, 'num'),
     ...(hasBundles ? [cell('', 'text'), cell('', 'text')] : []), cell('', 'text'));
 
-  const rows = [row(24, cell('商品', 'head'),
-    ...['單價', '現場', '預購', '電商', '合計數量', '銷售金額', ...(hasBundles ? ['套組帶走', '實際交出'] : []), '現在庫存'].map((h) => cell(h, 'headNum')))];
+  const rows = [row(24, cell(t('xlsx.product'), 'head'),
+    ...[t('xlsx.unitPrice'), t('xlsx.onsiteShort'), t('xlsx.preorder'), t('xlsx.online'), t('xlsx.totalQty'), t('xlsx.sales'), ...(hasBundles ? [t('xlsx.inBundle'), t('xlsx.shipped')] : []), t('xlsx.stockNow')].map((h) => cell(h, 'headNum')))];
   for (const g of groups) {
     for (const r of g.rows) {
-      rows.push(row(21, cell(r.name, 'text'), cell(r.price ?? (r.mixedPrice ? '多種' : ''), 'num'),
+      rows.push(row(21, cell(r.name, 'text'), cell(r.price ?? (r.mixedPrice ? t('xlsx.mixed') : ''), 'num'),
         cell(r.onsite, 'num'), cell(r.preorder, 'num'), cell(r.online, 'num'),
         cell(r.qty, 'num'), cell(r.amount, 'num'), ...bundleCols(r, 'num'), cell(stockText(r), 'num')));
     }
-    rows.push(sums(`${g.name} 小計`, g.subtotal, 'subText', 'subNum'));
+    rows.push(sums(tf('xlsx.groupTotal', { name: g.name }), g.subtotal, 'subText', 'subNum'));
   }
-  if (report.discountTotal > 0) rows.push(extra('活動折抵', -report.discountTotal));
-  if (report.mismatches.length > 0) rows.push(extra('價差', report.mismatchTotal));
-  rows.push(sums('合計', totals, 'totalText', 'totalNum', report.total));
-  return { name: '商品統計', widths: [26, 9, 8, 8, 8, 11, 13, ...(hasBundles ? [11, 11] : []), 11], rows, freeze: true, landscape: true };
+  if (report.discountTotal > 0) rows.push(extra(t('xlsx.discount'), -report.discountTotal));
+  if (report.mismatches.length > 0) rows.push(extra(t('xlsx.diff'), report.mismatchTotal));
+  rows.push(sums(t('xlsx.total'), totals, 'totalText', 'totalNum', report.total));
+  return { name: t('xlsx.products'), widths: [26, 9, 8, 8, 8, 11, 13, ...(hasBundles ? [11, 11] : []), 11], rows, freeze: true, landscape: true };
 }
 
 export function detailSheet(name, { lines, totals, voided = [], showDate = false, footnote = '' }) {
   const dateCell = (v, s) => (showDate ? [cell(v, s)] : []);
   const width = showDate ? 10 : 9;
-  const rows = [row(24, cell('單號', 'head'), ...dateCell('日期', 'head'), cell('時間', 'head'), cell('通路', 'head'), cell('商品', 'head'),
-    cell('數量', 'headNum'), cell('單價', 'headNum'), cell('小計', 'headNum'), cell('收款', 'head'), cell('備註', 'head'))];
+  const rows = [row(24, cell(t('xlsx.receiptNo'), 'head'), ...dateCell(t('xlsx.date'), 'head'), cell(t('xlsx.time'), 'head'), cell(t('xlsx.channel'), 'head'), cell(t('xlsx.product'), 'head'),
+    cell(t('xlsx.qty'), 'headNum'), cell(t('xlsx.unitPrice'), 'headNum'), cell(t('xlsx.subtotal'), 'headNum'), cell(t('xlsx.payment'), 'head'), cell(t('xlsx.note'), 'head'))];
   for (const l of lines) {
     rows.push(row(21, cell(l.receiptNo, 'text'), ...dateCell(l.date, 'text'), cell(l.time, 'text'), cell(l.channel, 'text'), cell(l.name, 'text'),
       cell(l.qty ?? '', 'num'), cell(l.price ?? '', 'num'), cell(l.amount, 'num'), cell(l.payment, 'text'), cell(l.note, 'text')));
@@ -181,11 +185,11 @@ export function detailSheet(name, { lines, totals, voided = [], showDate = false
   const amountCol = showDate ? 'H' : 'G';
   const subtotal = (col) => (lines.length > 0 ? `SUBTOTAL(109,${col}2:${col}${filterRows})` : undefined);
   rows.push(row(6)); // 空一列：Excel 會把緊貼著的合計也當成篩選資料，篩選時就被藏起來
-  rows.push(row(22, cell('合計', 'totalText'), ...dateCell('', 'totalText'), ...['', '', ''].map((v) => cell(v, 'totalText')),
+  rows.push(row(22, cell(t('xlsx.total'), 'totalText'), ...dateCell('', 'totalText'), ...['', '', ''].map((v) => cell(v, 'totalText')),
     cell(totals.qty, 'totalNum', subtotal(qtyCol)), cell('', 'totalText'), cell(totals.amount, 'totalNum', subtotal(amountCol)), cell('', 'totalText'), cell('', 'totalText')));
   if (footnote) rows.push(row(18, cell(footnote, 'sub')));
   if (voided.length > 0) {
-    rows.push(row(12), row(24, ...Array.from({ length: width }, (_, i) => cell(i === 0 ? '作廢（沒有算進合計）' : '', 'subText'))));
+    rows.push(row(12), row(24, ...Array.from({ length: width }, (_, i) => cell(i === 0 ? t('xlsx.voidedNotCounted') : '', 'subText'))));
     for (const v of voided) {
       rows.push(row(21, cell(v.receiptNo, 'muted'), ...dateCell(v.date, 'muted'), cell(v.time, 'muted'), cell(v.channel, 'muted'), cell(v.name, 'muted'),
         cell('', 'muted'), cell('', 'muted'), cell('', 'muted'), cell(v.payment, 'muted'), cell(v.note, 'muted')));
@@ -194,16 +198,16 @@ export function detailSheet(name, { lines, totals, voided = [], showDate = false
   return { name, widths: [10, ...(showDate ? [12] : []), 8, 8, 30, 8, 9, 11, 16, 34], rows, freeze: true, landscape: true, filterRows, filterCols: width };
 }
 
-export function buildSheets(report, { eventName, categories = [], splitByCategory = false, now } = {}) {
+export function buildSheets(report, { eventName, region, categories = [], splitByCategory = false, now } = {}) {
   const showDate = !isSingleDay(report.period);
   const sheets = [
-    overviewSheet(report, { eventName, now }),
+    overviewSheet(report, { eventName, region, now }),
     productSheet(report),
-    detailSheet('銷售明細', { lines: report.lines, totals: report.lineTotals, voided: report.voided, showDate }),
+    detailSheet(t('xlsx.details'), { lines: report.lines, totals: report.lineTotals, voided: report.voided, showDate }),
   ];
   if (splitByCategory) {
     for (const s of splitLinesByCategory(report, categories)) {
-      sheets.push(detailSheet(s.name, { ...s, showDate, footnote: '這裡是折抵前的商品金額；活動折抵是整筆交易一起算的，沒有分到各類別。' }));
+      sheets.push(detailSheet(s.name, { ...s, showDate, footnote: t('xlsx.categoryNote') }));
     }
   }
   return sheets;
@@ -260,7 +264,7 @@ export async function buildXlsxArrayBuffer(report, options = {}) {
   const cfb = XLSX.CFB.read(new Uint8Array(XLSX.write(wb, { bookType: 'xlsx', type: 'array' })), { type: 'buffer' });
   const edit = (path, fn) => {
     const entry = XLSX.CFB.find(cfb, path);
-    if (!entry) throw new Error(`報表檔案缺少 ${path}`);
+    if (!entry) throw new Error(tf('xlsx.missingPart', { path }));
     entry.content = new TextEncoder().encode(fn(new TextDecoder().decode(entry.content)));
     entry.size = entry.content.length;
   };
@@ -282,8 +286,8 @@ export function downloadArrayBuffer(buffer, filename, mime = 'application/vnd.op
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-export async function exportSalesXlsx(report, { eventName, categories, splitByCategory }) {
-  const buffer = await buildXlsxArrayBuffer(report, { eventName, categories, splitByCategory });
+export async function exportSalesXlsx(report, { eventName, region, categories, splitByCategory }) {
+  const buffer = await buildXlsxArrayBuffer(report, { eventName, region, categories, splitByCategory });
   const filename = buildXlsxFileName(eventName, report.period);
   downloadArrayBuffer(buffer, filename);
   return filename;

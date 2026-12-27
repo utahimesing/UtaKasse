@@ -167,3 +167,25 @@ export function describeComponents(components) {
     .map((c) => (c.qty > 1 ? `${c.productName}×${c.qty}` : c.productName))
     .join('、');
 }
+
+/**
+ * 購物車會跨分頁保留，回到收銀台時跟最新的商品對一次：
+ * 商品被封存或刪除就移除那一行；名稱、價格、類別有改就跟著更新。沒有變動時回傳原本的陣列。
+ */
+export function syncCartWithProducts(cart, products) {
+  const byId = new Map((products ?? []).filter((p) => !p.archived).map((p) => [p.id, p]));
+  let changed = false;
+  const next = [];
+  for (const line of cart ?? []) {
+    const p = byId.get(line.productId);
+    if (!p || (line.components ?? []).some((c) => !byId.has(c.productId))) {
+      changed = true;
+      continue;
+    }
+    const categoryIds = p.categoryIds ?? [];
+    const same = line.name === p.name && line.unitPrice === p.price && String(line.categoryIds) === String(categoryIds);
+    if (!same) changed = true;
+    next.push(same ? line : { ...line, name: p.name, unitPrice: p.price, categoryIds });
+  }
+  return changed ? next : cart;
+}

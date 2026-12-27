@@ -40,7 +40,7 @@ describe('migrateBonusRuleV3toV4', () => {
 });
 
 describe('migrateBackupPayload', () => {
-  it('v3 備份 → v6：version 改 6、規則轉換、products 補 type', () => {
+  it('v3 備份 → v7：version 改 7、規則轉換、products 補 type', () => {
     const v3 = {
       version: 3,
       exportedAt: '2026-01-01T00:00:00.000Z',
@@ -49,7 +49,7 @@ describe('migrateBackupPayload', () => {
       transactions: [{ id: 't1', subtotal: 100, bonusesTriggered: [] }],
     };
     const out = migrateBackupPayload(v3);
-    expect(out.version).toBe(6);
+    expect(out.version).toBe(7);
     expect(out.events).toMatchObject([{ id: 'evt-online', status: 'inactive' }]); // 補上電商銷售
     expect(out.products[0].type).toBe('single');
     expect(out.bonusRules[0].triggerType).toBe('combo');
@@ -63,5 +63,14 @@ describe('migrateBackupPayload', () => {
   it('bundle 商品缺 bundleSlots 時補成空陣列', () => {
     expect(normalizeProductV5({ id: 'b', type: 'bundle' }).bundleSlots).toEqual([]);
     expect(normalizeProductV5({ id: 's' }).type).toBe('single');
+  });
+});
+
+describe('v7：場次的幣別與時區', () => {
+  it('v6 備份的場次補上台幣、台北；已經選好的不會被改', () => {
+    const base = { name: 'n', date: '2026-12-27', status: 'inactive', createdAt: 1 };
+    const out = migrateBackupPayload({ version: 6, events: [{ ...base, id: 'a' }, { ...base, id: 'b', currency: 'JPY', timeZone: 'Asia/Tokyo' }] });
+    expect(out.events.find((e) => e.id === 'a')).toEqual({ ...base, id: 'a', currency: 'TWD', timeZone: 'Asia/Taipei' });
+    expect(out.events.find((e) => e.id === 'b')).toMatchObject({ currency: 'JPY', timeZone: 'Asia/Tokyo' });
   });
 });

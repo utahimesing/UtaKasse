@@ -1,29 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
 import Button from './Button.jsx';
+import EmptyState from './EmptyState.jsx';
 import OrderFormSheet from './OrderFormSheet.jsx';
 import db, { commitSaleTx, createUUID, voidTransaction } from '../db.js';
 import { t, tf } from '../i18n/t.js';
-import { ui, border, shadow, surface } from '../lib/uiPalette.js';
+import { icon, kit } from '../lib/uiPalette.js';
+import { useRegion } from '../lib/useRegion.js';
 import { ONLINE_EVENT_ID } from '../lib/events.js';
 import { generateUniqueReceiptNo } from '../lib/receipt.js';
 import { describeTxItems } from '../lib/reportModel.js';
 import { isVoided } from '../lib/voidTx.js';
-import { getTaipeiDateKey, getTaipeiTimeHMS } from '../lib/dateTaipei.js';
+import { getDateKey, getTimeHMS } from '../lib/zonedTime.js';
 
 /** 電商登記：平台賣掉的訂單手動輸入，存檔就扣庫存。清單只列最近的，完整紀錄在報表 */
 const RECENT_LIMIT = 30;
 
-const S = {
-  caption: { color: ui.muted, fontWeight: 600, fontSize: 12, lineHeight: 1.6 },
-  card: { ...surface.card, boxShadow: shadow.sm, padding: 14, marginBottom: 12 },
-  strike: { textDecoration: 'line-through', color: ui.muted },
-  voidBtn: {
-    minHeight: 44, minWidth: 64, padding: '0 14px', borderRadius: 10, border: border.dashed, background: ui.white,
-    color: ui.ink, fontWeight: 700, fontSize: 14, fontFamily: 'inherit', cursor: 'pointer',
-  },
-};
+const STRIKE = { textDecoration: 'line-through', opacity: 0.6 };
 
 export default function OnlineSalesPanel({ products, reservations, onChanged, toast }) {
+  const { price } = useRegion();
   const [sales, setSales] = useState([]);
   const [formOpen, setFormOpen] = useState(false);
 
@@ -45,7 +41,7 @@ export default function OnlineSalesPanel({ products, reservations, onChanged, to
       eventId: ONLINE_EVENT_ID,
       date: values.date,
       createdAt: now.getTime(),
-      time: getTaipeiTimeHMS(now),
+      time: getTimeHMS(now),
       type: 'online_store',
       preorderId: null,
       platform: values.platform,
@@ -67,13 +63,13 @@ export default function OnlineSalesPanel({ products, reservations, onChanged, to
   }
 
   async function voidSale(tx) {
-    if (!window.confirm(tf('online.voidConfirm', { platform: tx.platform ?? '', amount: tx.subtotal ?? 0 }))) return;
+    if (!window.confirm(tf('online.voidConfirm', { platform: tx.platform ?? '', amount: price(tx.subtotal) }))) return;
     try {
       await voidTransaction(tx.id);
       toast.show(tf('void.done', { no: tx.receiptNo ?? '—' }), 'success');
     } catch (e) {
       console.error(e);
-      toast.show(`${t('void.failed')}：${e instanceof Error ? e.message : '未知錯誤'}`, 'error');
+      toast.show(`${t('void.failed')}：${e instanceof Error ? e.message : t('common.unknownError')}`, 'error');
     }
     await refresh();
   }
@@ -84,37 +80,35 @@ export default function OnlineSalesPanel({ products, reservations, onChanged, to
   }
 
   return (
-    <div style={{ padding: '0 6px 0 0' }}>
-      <div style={S.caption}>{t('online.hint')}</div>
-      <Button variant="primary" size="lg" style={{ width: '100%', margin: '12px 0 22px' }} onClick={() => setFormOpen(true)}>
-        {t('online.add')}
-      </Button>
+    <div>
+      <Button block leftIcon={<Plus size={icon.button} />} onClick={() => setFormOpen(true)}>{t('order.titleOnline')}</Button>
+      <div style={{ ...kit.caption, margin: '8px 0 16px' }}>{t('online.hint')}</div>
 
-      <div style={{ fontWeight: 800, fontSize: 17, marginBottom: 10 }}>{t('online.recent')}</div>
-      {sales.length === 0 ? <div style={S.caption}>{t('online.empty')}</div> : null}
+      {sales.length === 0 ? <EmptyState title={t('online.empty')} /> : <h2 style={kit.h2}>{t('online.recent')}</h2>}
       {sales.slice(0, RECENT_LIMIT).map((tx) => {
         const voided = isVoided(tx);
         return (
-          <div key={tx.id} style={S.card}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-              <div style={{ fontWeight: 800, fontSize: 15, ...(voided ? S.strike : null) }}>{tx.platform}</div>
-              <div style={{ fontWeight: 800, fontSize: 17, ...(voided ? S.strike : null) }}>NT${tx.subtotal ?? 0}</div>
+          <div key={tx.id} style={kit.row}>
+            <div style={{ ...kit.split, fontWeight: 800, fontSize: 17, ...(voided ? STRIKE : null) }}>
+              <span>{tx.platform}</span><span>{price(tx.subtotal)}</span>
             </div>
-            <div style={{ marginTop: 6, fontWeight: 600, fontSize: 14, lineHeight: 1.5, ...(voided ? S.strike : null) }}>{describeTxItems(tx)}</div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 6 }}>
-              <div style={S.caption}>{tx.date}・#{tx.receiptNo ?? '—'}{tx.note ? `・${tx.note}` : ''}{voided ? `・${t('void.badge')}` : ''}</div>
-              {voided ? null : <button type="button" style={S.voidBtn} onClick={() => voidSale(tx)}>{t('void.button')}</button>}
+            <div style={{ marginTop: 4, ...(voided ? STRIKE : null) }}>{describeTxItems(tx)}</div>
+            <div style={{ ...kit.split, marginTop: 4 }}>
+              <span style={kit.caption}>{tx.date}・#{tx.receiptNo ?? '—'}{tx.note ? `・${tx.note}` : ''}</span>
+              {voided
+                ? <span style={kit.tag('grey')}>{t('void.badge')}</span>
+                : <Button variant="destructive" size="sm" style={{ flexShrink: 0 }} onClick={() => voidSale(tx)}>{t('void.button')}</Button>}
             </div>
           </div>
         );
       })}
-      {sales.length > RECENT_LIMIT ? <div style={S.caption}>{tf('online.more', { n: RECENT_LIMIT })}</div> : null}
+      {sales.length > RECENT_LIMIT ? <div style={{ ...kit.caption, marginTop: 12 }}>{tf('online.more', { n: RECENT_LIMIT })}</div> : null}
 
       {formOpen ? (
         <OrderFormSheet
           mode="online"
           initial={{ platform: sales[0]?.platform }}
-          today={getTaipeiDateKey(new Date())}
+          today={getDateKey(new Date())}
           products={products}
           reservations={reservations}
           onSubmit={submit}

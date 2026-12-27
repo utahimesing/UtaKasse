@@ -1,3 +1,4 @@
+import { t, tf } from '../i18n/t.js'
 /**
  * 還原前的明細檢查（v1.2.0 資安修補）
  *
@@ -32,7 +33,7 @@ const TABLES = {
 };
 
 function fail(label, reason) {
-  throw new Error(`備份格式錯誤：${label} ${reason}`);
+  throw new Error(tf('backupCheck.record', { label, reason }));
 }
 
 function isPlainObject(v) {
@@ -48,20 +49,20 @@ function isNumberLike(v) {
 function checkRecord(row, spec, label) {
   for (const key of spec.text) {
     const v = row[key];
-    if (v !== null && typeof v === 'object') fail(`${label}.${key}`, '必須是文字');
+    if (v !== null && typeof v === 'object') fail(`${label}.${key}`, t('backupCheck.mustText'));
   }
   for (const key of spec.number) {
     const v = row[key];
-    if (v !== undefined && v !== null && !isNumberLike(v)) fail(`${label}.${key}`, '必須是數字');
+    if (v !== undefined && v !== null && !isNumberLike(v)) fail(`${label}.${key}`, t('backupCheck.mustNumber'));
   }
 }
 
 function checkList(list, spec, label) {
   if (list === undefined || list === null) return;
-  if (!Array.isArray(list)) fail(label, '必須是陣列');
+  if (!Array.isArray(list)) fail(label, t('backupCheck.mustArray'));
   list.forEach((entry, idx) => {
     const at = `${label}[${idx}]`;
-    if (!isPlainObject(entry)) fail(at, '必須是物件');
+    if (!isPlainObject(entry)) fail(at, t('backupCheck.mustObject'));
     checkRecord(entry, spec, at);
     if (spec === ITEM) checkList(entry.components, ITEM, `${at}.components`); // 套組內容物
   });

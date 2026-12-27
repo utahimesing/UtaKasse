@@ -1,3 +1,4 @@
+import { withRegion } from '../region.js';
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
 import db, {
@@ -191,18 +192,18 @@ describe('電商銷售場次與備份', () => {
     expect((await db.events.toArray()).map((e) => [e.id, e.status])).toEqual([[ONLINE_EVENT_ID, 'inactive'], ['old', 'active']]);
   });
 
-  it('v6 匯出 → 還原，取消的單與電商交易都在', async () => {
+  it('v7 匯出 → 還原，取消的單與電商交易都在', async () => {
     await savePreorder(order('p1', [item('a', 1)]));
     await cancelPreorder('p1');
     await commitSaleTx(online('o1', [item('a', 1)], { externalOrderId: 'X1' }));
     const data = JSON.parse(JSON.stringify(await exportAllData()));
-    expect(data.version).toBe(6);
+    expect(data.version).toBe(7);
     expect(() => validateBackupPayload(data)).not.toThrow();
     await importAllData(data);
     const after = await exportAllData();
     expect(after.preOrders).toEqual(data.preOrders);
     expect(after.transactions).toEqual(data.transactions);
-    expect(after.events).toEqual(data.events);
+    expect(after.events).toEqual(data.events.map(withRegion)); // 還原時補上幣別與時區
   });
 
   it('清空後重新建立：有範例場次，也有電商場次', async () => {

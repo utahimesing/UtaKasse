@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { pickDefaultPaymentId, quickCashOptions } from '../cash.js';
 import { buildSalesReport } from '../salesReport.js';
-import { getTaipeiNextMidnightMs } from '../dateTaipei.js';
+import { getNextMidnightMs } from '../zonedTime.js';
 
 const CASH = { id: 'pm-cash', name: '現金', isCash: true };
 const LINE = { id: 'pm-line', name: 'LINE Pay', isCash: false };
@@ -105,7 +105,7 @@ describe('收攤對帳', () => {
 
 describe('午夜計時器', () => {
   it('台北 23:59:59 → 約 2 秒後；00:00:00 → 約 24 小時後，永遠 ≥ 1 秒', () => {
-    expect(getTaipeiNextMidnightMs(new Date('2026-10-03T15:59:59Z'))).toBe(2000);
-    expect(getTaipeiNextMidnightMs(new Date('2026-10-03T16:00:00Z'))).toBe(24 * 3600 * 1000 + 1000);
+    expect(getNextMidnightMs(new Date('2026-10-03T15:59:59Z'))).toBe(2000);
+    expect(getNextMidnightMs(new Date('2026-10-03T16:00:00Z'))).toBe(24 * 3600 * 1000 + 1000);
   });
 });

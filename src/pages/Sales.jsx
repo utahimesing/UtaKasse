@@ -1,101 +1,46 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Gift, Grid2x2, Grid3x3, TriangleAlert } from 'lucide-react';
 import ProductCard from '../components/ProductCard.jsx';
 import CheckoutModal from '../components/CheckoutModal.jsx';
 import BundlePickerModal from '../components/BundlePickerModal.jsx';
 import Toast from '../components/Toast.jsx';
+import Button from '../components/Button.jsx';
+import EmptyState from '../components/EmptyState.jsx';
 import db, { createUUID, commitSaleTx } from '../db.js';
 import { evalBonuses } from '../lib/bonuses.js';
 import { calcCartTotals } from '../lib/promo.js';
 import {
   addLine, setLineQty, removeLine, makeSingleLine, makeBundleLine,
-  maxQtyForLine, qtyOfProductInCart, lineToTxItem, remainingStock,
+  maxQtyForLine, qtyOfProductInCart, lineToTxItem, remainingStock, syncCartWithProducts,
 } from '../lib/cart.js';
 import { STOCK_SHORT, availableOf, describeBuyers, reservedQtyOf, withAvailability } from '../lib/inventory.js';
 import { generateUniqueReceiptNo } from '../lib/receipt.js';
-import { getTaipeiDateKey, getTaipeiTimeHMS } from '../lib/dateTaipei.js';
+import { getDateKey, getTimeHMS } from '../lib/zonedTime.js';
 import { pickDefaultPaymentId } from '../lib/cash.js';
 import { useToast } from '../lib/useToast.js';
-import { getString } from '../lib/strings.js';
 import { t, tf } from '../i18n/t.js';
-import { ui, border, shadow, checkoutCta } from '../lib/uiPalette.js';
+import { regionOf } from '../lib/region.js';
+import { useRegion } from '../lib/useRegion.js';
+import { border, icon, kit, ui } from '../lib/uiPalette.js';
 
-const styles = {
-  page: {
-    height: '100%', // 可用高度由 App.jsx 的 contentFit 決定，不寫死頁首高度
-    background: 'transparent', fontFamily: 'inherit',
-    color: ui.ink, display: 'flex', flexDirection: 'column',
-    gap: 14, overflow: 'hidden', position: 'relative',
-  },
-  // 場次提示：白底黑框小標籤；未設定時改杏色提醒
-  eventTag: (ok) => ({
-    display: 'inline-flex', alignItems: 'center', gap: 6,
-    fontSize: 12, fontWeight: 700, color: ui.ink,
-    padding: '5px 10px', borderRadius: 999,
-    border: border.solidSm,
-    background: ok ? ui.white : ui.apricot,
-    alignSelf: 'flex-start',
-  }),
-  categoryRow: {
-    display: 'flex',
-    gap: 8,
-    padding: '2px 6px 10px 2px', // 右／下留給硬陰影
-    borderBottom: `2px solid ${ui.ink}`,
-    marginBottom: 4,
-    overflowX: 'auto',
-    scrollbarWidth: 'none',
-    msOverflowStyle: 'none',
-    WebkitOverflowScrolling: 'touch',
-    flexShrink: 0,
-  },
-  // 類別 chip：圓角 pill、黑框、選中杏色
-  categoryPill: (active) => ({
-    flex: '0 0 auto',
-    minWidth: 72,
-    height: 36,
-    padding: '0 16px',
-    borderRadius: 999,
-    fontWeight: 700,
-    fontSize: 13,
-    border: border.solidSm,
-    backgroundColor: active ? ui.apricot : ui.white,
-    color: ui.ink,
-    cursor: 'pointer',
-    boxShadow: active ? shadow.sm : 'none',
-    transition: 'background 0.15s ease',
-    whiteSpace: 'nowrap',
-  }),
-  productListContainer: { flexGrow: 1, overflowY: 'auto', padding: '2px 6px 14px 2px', minHeight: 0 },
-  productGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 12 },
-  stickyBar: { display: 'flex', gap: 12, padding: '10px 8px 8px 0', flexShrink: 0 },
-  cancelBtn: {
-    flex: '0 0 auto', padding: '10px 16px', borderRadius: 10, minHeight: 44,
-    border: border.dashed,
-    background: ui.white,
-    fontWeight: 700, fontSize: 13, color: ui.ink,
-    cursor: 'pointer', lineHeight: 1.3, textAlign: 'center',
-    boxShadow: shadow.sm,
-  },
-  // 總額按鈕＝結帳 CTA：橘色實色、shadow-lg、20px／800
-  totalBtn: {
-    flex: 1, padding: '12px 20px', borderRadius: 10, minHeight: 44,
-    background: checkoutCta.background,
-    border: checkoutCta.border,
-    color: checkoutCta.color, fontWeight: checkoutCta.fontWeight, fontSize: checkoutCta.fontSize,
-    boxShadow: checkoutCta.shadow,
-    cursor: 'pointer', letterSpacing: '-0.01em',
-  },
-  // 結帳後的贈品提醒：杏色大色塊，按「已送」才收起（或開始點下一位客人的商品）
-  giftBanner: {
-    display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0,
-    padding: '10px 12px', borderRadius: 12,
-    background: ui.apricot, border: border.solid, boxShadow: shadow.sm, color: ui.ink,
-  },
-  giftDoneBtn: {
-    flex: '0 0 auto', minHeight: 44, padding: '0 14px', borderRadius: 10,
-    border: border.solid, background: ui.white, color: ui.ink,
-    fontWeight: 800, fontSize: 15, fontFamily: 'inherit', cursor: 'pointer',
+const COLUMNS_KEY = 'utakasse.gridColumns'; // 商品一排幾個：每台裝置各自記住，不進備份
+
+const S = {
+  page: { height: '100%', minHeight: 230, display: 'flex', flexDirection: 'column' },
+  bar: { display: 'flex', gap: 8, padding: '10px 16px', borderTop: border.line, background: ui.white, flexShrink: 0 },
+  undo: {
+    flex: '0 0 auto', minWidth: 84, padding: '0 10px', borderRadius: 12, border: 'none', background: ui.fill, color: ui.ink,
+    fontWeight: 700, fontSize: 15, lineHeight: 1.25, cursor: 'pointer', touchAction: 'manipulation', userSelect: 'none', WebkitUserSelect: 'none',
   },
 };
+
+function readColumns() {
+  try {
+    return localStorage.getItem(COLUMNS_KEY) === '2' ? 2 : 3;
+  } catch {
+    return 3;
+  }
+}
 
 function isUncategorizedCategory(category) {
   if (category === null || category === undefined) return true;
@@ -112,17 +57,15 @@ function isNewProduct(product) {
   return v === true || String(v).toLowerCase() === 'true' || String(v) === '1';
 }
 
-export default function Sales({ products = [], categories = [], reservations, refreshProducts }) {
-  const topRef = useRef(null);
-
-  const [activeCategory, setActiveCategory] = useState('全部');
-  const [cart, setCart] = useState([]); // 以 lineId 為鍵，見 src/lib/cart.js
+export default function Sales({ products = [], categories = [], reservations, refreshProducts, cart, setCart, hasEvent, onOpenSettings }) {
+  const { price } = useRegion();
+  const [columns, setColumns] = useState(readColumns);
+  const [activeCategory, setActiveCategory] = useState(t('common.all'));
   const [bundlePicking, setBundlePicking] = useState(null); // 正在選款的套組商品
 
   const [bonusRules, setBonusRules] = useState([]);
   const [paymentMethods, setPaymentMethods] = useState([]);
   const [selectedPaymentId, setSelectedPaymentId] = useState(null);
-  const [activeEventName, setActiveEventName] = useState('');
 
   const [cashInput, setCashInput] = useState('0');
   const [checkoutPhase, setCheckoutPhase] = useState('idle'); // idle | processing | done
@@ -134,6 +77,9 @@ export default function Sales({ products = [], categories = [], reservations, re
   useEffect(() => {
     async function load() {
       await refreshProducts?.();
+      // 剛才可能去改了商品或匯入備份，購物車跟最新的商品對一次
+      const latest = await db.products.toArray();
+      setCart((prev) => syncCartWithProducts(prev, latest));
 
       const rules = await db.bonusRules.orderBy('sortOrder').toArray();
       setBonusRules(rules);
@@ -145,13 +91,9 @@ export default function Sales({ products = [], categories = [], reservations, re
       setPaymentMethods(pms);
       // 付款方式清單變動時，選到的付款方式若已不存在就退回預設
       setSelectedPaymentId((prev) => (prev && pms.some((m) => m.id === prev) ? prev : pickDefaultPaymentId(pms)));
-
-      const allEvents = await db.events.toArray();
-      const activeEvent = allEvents.find((e) => e.status === 'active' && !e.archived) ?? null;
-      setActiveEventName(activeEvent?.name ?? '');
     }
     load().catch((e) => console.error(e));
-  }, [refreshProducts]);
+  }, [refreshProducts, setCart]);
 
   const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   // 收銀台一律用「可賣量」（在庫 − 未取件預購保留），不是在庫
@@ -163,18 +105,18 @@ export default function Sales({ products = [], categories = [], reservations, re
   const categoryTabs = useMemo(() => {
     const normalized = categories.length > 0
       ? categories.map((c) => (typeof c === 'string' ? { id: c, name: c } : c))
-      : [{ id: '全部', name: '全部' }];
+      : [{ id: t('common.all'), name: t('common.all') }];
     const hasUncategorized = products.some((p) => isUncategorizedCategory(p.category) && !(Array.isArray(p.categoryIds) && p.categoryIds.length > 0));
-    if (hasUncategorized && !normalized.some((c) => c.name === '未分類')) {
-      return [...normalized, { id: '未分類', name: '未分類' }];
+    if (hasUncategorized && !normalized.some((c) => c.name === t('common.uncategorized'))) {
+      return [...normalized, { id: t('common.uncategorized'), name: t('common.uncategorized') }];
     }
     return normalized;
   }, [categories, products]);
 
   // 選到的類別被刪掉時退回「全部」：在 render 時決定，不用 effect 裡 setState
   const effectiveCategory = useMemo(() => {
-    if (activeCategory === '全部') return activeCategory;
-    return categoryTabs.some((c) => c.name === activeCategory) ? activeCategory : '全部';
+    if (activeCategory === t('common.all')) return activeCategory;
+    return categoryTabs.some((c) => c.name === activeCategory) ? activeCategory : t('common.all');
   }, [activeCategory, categoryTabs]);
 
   const categoryNameToId = useMemo(() => {
@@ -188,13 +130,13 @@ export default function Sales({ products = [], categories = [], reservations, re
   const visibleProducts = useMemo(() => {
     const sellingProducts = products.filter((p) => !isArchivedProduct(p));
     let filtered = sellingProducts;
-    if (effectiveCategory === '未分類') {
+    if (effectiveCategory === t('common.uncategorized')) {
       filtered = sellingProducts.filter(
         (p) =>
           isUncategorizedCategory(p.category) &&
           !(Array.isArray(p.categoryIds) && p.categoryIds.length > 0),
       );
-    } else if (effectiveCategory !== '全部') {
+    } else if (effectiveCategory !== t('common.all')) {
       const selectedCategoryId = categoryNameToId.get(effectiveCategory);
       filtered = sellingProducts.filter((p) => {
         const legacyMatch = String(p.category ?? '').trim() === effectiveCategory;
@@ -245,14 +187,6 @@ export default function Sales({ products = [], categories = [], reservations, re
 
   const changeAmount = useMemo(() => cashValue - totalAmount, [cashValue, totalAmount]);
 
-  function pressDigit(n) {
-    setCashInput((prev) => (prev === '0' ? String(n) : `${prev}${n}`));
-  }
-
-  function pressBackspace() {
-    setCashInput((prev) => (prev.length > 1 ? prev.slice(0, -1) : '0'));
-  }
-
   async function ensureActiveEvent() {
     const allEvents = await db.events.toArray();
     const evt = allEvents.find((e) => e.status === 'active' && !e.archived) ?? null;
@@ -269,17 +203,19 @@ export default function Sales({ products = [], categories = [], reservations, re
     });
   }
 
+  function changeColumns() {
+    const next = columns === 3 ? 2 : 3;
+    setColumns(next);
+    try {
+      localStorage.setItem(COLUMNS_KEY, String(next));
+    } catch (e) {
+      console.error(e); // 無痕模式存不了，這次照樣能用
+    }
+  }
+
   function clearAll() {
     setCart([]);
     setCashInput('0');
-  }
-
-  function pressDoubleZero() {
-    setCashInput((prev) => (prev === '0' ? '0' : `${prev}00`));
-  }
-
-  function setQuickCash(amount) {
-    setCashInput(String(amount));
   }
 
   function selectPayment(method) {
@@ -296,7 +232,7 @@ export default function Sales({ products = [], categories = [], reservations, re
     if (remainingStock(product.id, cart, getStock) === 0) {
       const reserved = reservedQtyOf(product.id, reservations);
       toast.show(reserved > 0
-        ? tf('sales.reservedToast', { name: product.name, n: reserved, who: describeBuyers(product.id, reservations) })
+        ? tf('sales.reservedToast', { name: product.name, n: Math.min(reserved, product.stock), who: describeBuyers(product.id, reservations) })
         : tf('sales.noStockToast', { name: product.name }));
       return;
     }
@@ -326,6 +262,7 @@ export default function Sales({ products = [], categories = [], reservations, re
 
   function removeFromCart(lineId) {
     setCart((prev) => removeLine(prev, lineId));
+    if (cart.length === 1) setShowCheckout(false); // 移除最後一項：回到商品頁
     toast.show(t('sales.removed'));
   }
 
@@ -343,8 +280,9 @@ export default function Sales({ products = [], categories = [], reservations, re
       throw e;
     }
     const createdAt = Date.now();
-    const taipeiDate = getTaipeiDateKey(new Date(createdAt));
-    const time = getTaipeiTimeHMS(new Date(createdAt));
+    const { timeZone } = regionOf(event);
+    const dateKey = getDateKey(new Date(createdAt), timeZone);
+    const time = getTimeHMS(new Date(createdAt), timeZone);
 
     const payments = selectedPayment ? [
       { methodId: selectedPayment.id, methodName: selectedPayment.name, amount: totalAmount, isCash: selectedPayment.isCash },
@@ -361,7 +299,7 @@ export default function Sales({ products = [], categories = [], reservations, re
       id: createUUID(),
       receiptNo,
       eventId: event.id,
-      date: taipeiDate,
+      date: dateKey,
       createdAt,
       time,
       type: 'sale',
@@ -388,7 +326,7 @@ export default function Sales({ products = [], categories = [], reservations, re
     if (selectedPayment?.isCash) {
       const cashInt = parseInt(cashInput, 10) || 0;
       if (cashInt < totalAmount) {
-        toast.show(getString('S11'), 'error');
+        toast.show(t('sales.cashShort'), 'error');
         return;
       }
     }
@@ -420,9 +358,8 @@ export default function Sales({ products = [], categories = [], reservations, re
         setCheckoutPhase('idle');
         // 每筆結完回到預設收款方式（通常是現金），避免沿用上一位客人的 LINE Pay
         setSelectedPaymentId(pickDefaultPaymentId(paymentMethods));
-        topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        const doneMsg = `${getString('A2')}${receiptNo}`;
-        toast.show(change > 0 ? `${doneMsg}｜${tf('sales.toastChange', { amount: change })}` : doneMsg, 'success');
+        const doneMsg = tf('sales.done', { no: receiptNo });
+        toast.show(change > 0 ? `${doneMsg}｜${tf('sales.toastChange', { amount: price(change) })}` : doneMsg, 'success');
         setGiftReminder(gifts.length > 0 ? { receiptNo, gifts } : null);
         setShowCheckout(false);
       }, 800);
@@ -441,94 +378,76 @@ export default function Sales({ products = [], categories = [], reservations, re
     }
   }
 
-  const checkoutDisabled =
-    checkoutPhase !== 'idle' || totalAmount <= 0;
-
-  const cashInsufficient = !!selectedPayment?.isCash && cashValue < totalAmount;
   const isCartEmpty = cart.length === 0;
   const totalQty = useMemo(() => cart.reduce((s, it) => s + it.qty, 0), [cart]);
 
-  return (
-    <div style={styles.page}>
-      <div ref={topRef} className="topRef" />
+  const ColumnsIcon = columns === 3 ? Grid2x2 : Grid3x3;
 
-      <div style={styles.eventTag(!!activeEventName)}>
-        {activeEventName ? `📍 ${activeEventName}` : t('sales.noEventTag')}
-      </div>
+  return (
+    <div style={S.page}>
+      {hasEvent ? null : (
+        <div style={{ ...kit.notice('warn'), ...kit.split, margin: '4px 16px 8px', padding: '8px 8px 8px 14px', flexShrink: 0 }} role="alert">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><TriangleAlert size={icon.button} style={{ flexShrink: 0 }} />{t('sales.noEventHint')}</span>
+          <Button variant="secondary" size="sm" style={{ flexShrink: 0 }} onClick={() => onOpenSettings('events')}>{t('sales.setEvent')}</Button>
+        </div>
+      )}
 
       {giftReminder ? (
-        <div style={styles.giftBanner} role="alert">
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, fontWeight: 800 }}>
+        <div style={{ ...kit.notice('warn'), ...kit.split, margin: '4px 16px 8px', padding: '8px 8px 8px 14px', flexShrink: 0 }} role="alert">
+          <span style={{ display: 'flex', gap: 10, minWidth: 0 }}>
+            <Gift size={icon.nav} style={{ flexShrink: 0, marginTop: 2 }} />
+            <span>
               {tf('sales.giftReminderTitle', { no: giftReminder.receiptNo })}
-            </div>
-            <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.35, marginTop: 2, wordBreak: 'break-word' }}>
-              {giftReminder.gifts.join('、')}
-            </div>
-          </div>
-          <button type="button" style={styles.giftDoneBtn} onClick={() => setGiftReminder(null)}>
-            {t('sales.giftDone')}
-          </button>
+              <b style={{ display: 'block', fontSize: 17, lineHeight: 1.35, wordBreak: 'break-word' }}>{giftReminder.gifts.join('、')}</b>
+            </span>
+          </span>
+          <Button size="sm" style={{ flexShrink: 0 }} onClick={() => setGiftReminder(null)}>{t('sales.giftDone')}</Button>
         </div>
       ) : null}
 
-      <div style={styles.categoryRow}>
-        {categoryTabs.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            onClick={() => setActiveCategory(c.name)}
-            style={styles.categoryPill(effectiveCategory === c.name)}
-          >
-            {c.name}
-          </button>
-        ))}
+      <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0, padding: '2px 8px 8px 0' }}>
+        <div className="chips" style={{ flex: 1, minWidth: 0, padding: '3px 8px 3px 16px' }}>
+          {categoryTabs.map((c) => (
+            <button key={c.id} type="button" aria-pressed={effectiveCategory === c.name} onClick={() => setActiveCategory(c.name)} style={kit.chip(effectiveCategory === c.name)}>
+              {c.name}
+            </button>
+          ))}
+        </div>
+        <button type="button" style={kit.iconBtn} onClick={changeColumns} aria-label={tf('sales.columns', { n: columns === 3 ? 2 : 3 })}>
+          <ColumnsIcon size={icon.button} />
+        </button>
       </div>
 
-      <div style={styles.productListContainer}>
-        <div style={styles.productGrid}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '2px 16px 16px' }}>
+        {visibleProducts.length === 0 ? <EmptyState title={t('sales.noProducts')} subtitle={t('sales.noProductsHint')} /> : null}
+        <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(max(${columns === 3 ? 100 : 140}px, calc((100% - ${(columns - 1) * 10}px) / ${columns + 2})), 1fr))`, gap: 10 }}>
           {visibleProducts.map((p) => (
-            <ProductCard
-              key={p.id}
-              product={withAvailability(p, reservations)}
-              cartQty={qtyOfProductInCart(cart, p.id)}
-              onClick={() => addToCart(p)}
-            />
+            <ProductCard key={p.id} product={withAvailability(p, reservations)} cartQty={qtyOfProductInCart(cart, p.id)} onClick={() => addToCart(p)} />
           ))}
         </div>
       </div>
 
       {!isCartEmpty && (
-        <div style={styles.stickyBar}>
+        <div style={S.bar}>
+          {/* 點一下取消最後加入的一件，長按清空整台購物車 */}
           <button
-            type="button"
-            style={styles.cancelBtn}
+            type="button" style={S.undo}
             onClick={clearLast}
-            onPointerDown={(e) => {
-              const tid = setTimeout(() => clearAll(), 600);
-              e.currentTarget._lp = tid;
-            }}
+            onPointerDown={(e) => { e.currentTarget._lp = setTimeout(clearAll, 600); }}
             onPointerUp={(e) => clearTimeout(e.currentTarget._lp)}
             onPointerLeave={(e) => clearTimeout(e.currentTarget._lp)}
             onContextMenu={(e) => { e.preventDefault(); clearAll(); }}
           >
             {t('sales.cancel')}
-            <span style={{ display: 'block', fontSize: 10, color: ui.muted, marginTop: 2 }}>
-              {t('sales.cancelHint')}
+            <span style={{ ...kit.caption, display: 'block', fontSize: 12, lineHeight: 1.2 }}>{t('sales.cancelHint')}</span>
+          </button>
+          <Button variant="cta" size="lg" style={{ flex: 1, justifyContent: 'space-between', textAlign: 'left' }} onClick={() => setShowCheckout(true)}>
+            <span style={{ fontSize: 16, fontWeight: 700 }}>
+              {tf('sales.checkoutCount', { n: totalQty })}
+              {totals.totalDiscount > 0 ? <span style={{ display: 'block', fontSize: 13 }}>{t('sales.discountTotal')} −{price(totals.totalDiscount)}</span> : null}
             </span>
-          </button>
-          <button
-            type="button"
-            style={styles.totalBtn}
-            onClick={() => setShowCheckout(true)}
-          >
-            [{totalQty} 件]{' '}NT${totalAmount}
-            {totals.totalDiscount > 0 ? (
-              <span style={{ display: 'block', fontSize: 12, fontWeight: 700, marginTop: 2 }}>
-                🏷️ {t('sales.discountTotal')} −NT${totals.totalDiscount}
-              </span>
-            ) : null}
-          </button>
+            <span style={{ fontSize: 22 }}>{price(totalAmount)}</span>
+          </Button>
         </div>
       )}
 
@@ -552,20 +471,14 @@ export default function Sales({ products = [], categories = [], reservations, re
           paymentMethods={paymentMethods}
           selectedPayment={selectedPayment}
           onSelectPayment={selectPayment}
-          onQuickCash={setQuickCash}
-          cashValue={cashValue}
-          changeAmount={changeAmount}
+          cashInput={cashInput}
+          onCashInput={setCashInput}
           checkoutPhase={checkoutPhase}
           onCheckout={onCheckout}
-          checkoutDisabled={checkoutDisabled}
-          cashInsufficient={cashInsufficient}
           bonusesTriggered={bonusesTriggered}
           onInc={incQty}
           onDec={decQty}
           onRemove={removeFromCart}
-          pressDigit={pressDigit}
-          pressDoubleZero={pressDoubleZero}
-          pressBackspace={pressBackspace}
           // 存檔中先不能返回：0.8 秒後會清空購物車，避免清掉下一位客人的商品
           onClose={() => { if (checkoutPhase === 'idle') setShowCheckout(false); }}
         />

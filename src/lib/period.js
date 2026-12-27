@@ -1,3 +1,4 @@
+import { t, tf } from '../i18n/t.js'
 /**
  * 報表期間（v1.3.0）
  * 期間是一個字串：'all'（全部日期）、'2026-12'（整個月，只給電商銷售用）、'2026-12-27'（單日）
@@ -18,13 +19,13 @@ export function isSingleDay(period) {
 }
 
 export function periodLabel(period) {
-  if (period === PERIOD_ALL) return '全部日期';
-  return isMonth(period) ? `${period} 整月` : period;
+  if (period === PERIOD_ALL) return t('period.all');
+  return isMonth(period) ? tf('period.month', { period }) : period;
 }
 
 /** 檔名用：全部日期／202612／20261227 */
 export function periodFileTag(period) {
-  return period === PERIOD_ALL ? '全部日期' : String(period ?? '').replace(/-/g, '');
+  return period === PERIOD_ALL ? t('period.all') : String(period ?? '').replace(/-/g, '');
 }
 
 /** 有交易的日期，新的在前 */

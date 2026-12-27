@@ -5,9 +5,10 @@
  * 還原點放在另一個資料庫（UtakasseSafety），不動主資料庫的結構；最多留 MAX_SNAPSHOTS 份，舊的自動刪除。
  * 還原點只在這台裝置上，不能取代 Google Drive 或 JSON 備份。
  */
+import { t } from '../i18n/t.js';
 import Dexie from 'dexie';
 import { exportAllData, importAllData, validateBackupPayload } from '../db.js';
-import { getTaipeiDateKey, getTaipeiTimeHMS } from './dateTaipei.js';
+import { getDateKey, getTimeHMS } from './zonedTime.js';
 
 export const MAX_SNAPSHOTS = 3;
 export const SAFETY_FAILED = 'SAFETY_FAILED';
@@ -47,7 +48,7 @@ async function saveOrThrow() {
   try {
     await saveSafetySnapshot();
   } catch (e) {
-    const err = new Error('沒辦法先保留目前的資料（可能是裝置空間不足）', { cause: e });
+    const err = new Error(t('backup.snapshotFailed'), { cause: e });
     err.code = SAFETY_FAILED;
     throw err;
   }
@@ -66,14 +67,14 @@ export async function restoreWithSafety(rawData, { skipSafety = false } = {}) {
 /** 回到某個還原點。目前的資料也會先存成新的還原點，所以可以再反悔 */
 export async function restoreSafetySnapshot(id) {
   const snap = await safetyDb.snapshots.get(id); // 先讀出來，下面清舊的時候可能會刪到它
-  if (!snap) throw new Error('找不到這個還原點');
+  if (!snap) throw new Error(t('backup.noSnapshot'));
   await saveOrThrow();
   await importAllData(snap.data, { trusted: true });
 }
 
 /** 檔名：utakasse_backup_2026-12-25_020315.json（台北時間） */
 export function backupFileName(d = new Date()) {
-  return `utakasse_backup_${getTaipeiDateKey(d)}_${getTaipeiTimeHMS(d).replaceAll(':', '')}.json`;
+  return `utakasse_backup_${getDateKey(d)}_${getTimeHMS(d).replaceAll(':', '')}.json`;
 }
 
 /** 檢查這份備份之後還原不還原得回來；可以就回傳 null，不行就回傳原因 */

@@ -12,13 +12,13 @@ export function pickDefaultPaymentId(paymentMethods) {
 }
 
 /**
- * 現金快捷鍵：「剛好」＋往上湊整的鈔票金額（下一個百、五百、千），最多 3 個。
+ * 現金快捷鍵：「剛好」＋往上湊整的鈔票金額，最多 3 個。steps 照幣別，見 region.js（台幣是百、五百、千）。
  * 例：應收 200 → [200, 500, 1000]；應收 1230 → [1230, 1300, 1500, 2000]
  */
-export function quickCashOptions(total) {
+export function quickCashOptions(total, steps = [100, 500, 1000]) {
   const n = Math.floor(Number(total) || 0);
   if (n <= 0) return [];
-  const ups = [100, 500, 1000]
+  const ups = steps
     .map((step) => Math.ceil(n / step) * step)
     .filter((v) => v > n);
   return [n, ...[...new Set(ups)].slice(0, 3)];

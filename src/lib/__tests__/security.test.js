@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { escapeCsvCell, buildTransactionsCsvText } from '../reporting.js';
+import { escapeCsvCell } from '../csvImport.js';
 import { buildXlsxArrayBuffer } from '../exportXlsx.js';
 import { buildSalesReport } from '../salesReport.js';
 
@@ -22,12 +22,6 @@ describe('CSV 公式注入（CSV injection）', () => {
     expect(escapeCsvCell('海報A')).toBe('海報A');
     expect(escapeCsvCell('a=b')).toBe('a=b');
     expect(escapeCsvCell(null)).toBe('');
-  });
-  it('流水帳 CSV：買家備註是公式也只會變成文字', () => {
-    const tx = { id: 'x', receiptNo: 'R1', date: 'D', createdAt: 1, type: 'sale', subtotal: 100,
-      payments: [{ methodName: '現金', isCash: true }], items: [{ productId: 'p', productName: '海報', qty: 1, unitPrice: 100 }], note: evil };
-    const row = buildTransactionsCsvText({ dateKey: 'D', transactions: [tx] }).split('\n')[1];
-    expect(row.endsWith(`"'=HYPERLINK(""http://evil.example"",""點我"")"`)).toBe(true);
   });
 });
 

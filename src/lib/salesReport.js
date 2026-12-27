@@ -9,13 +9,15 @@
  *   offsite 場外已收的錢：預購已付（全額或訂金）＋電商各平台
  * 總銷售額 = onsite + offsite
  */
+import { t, tf } from '../i18n/t.js';
+import { regionOf } from './region.js';
 import { inPeriod } from './period.js';
 import { isVoided } from './voidTx.js';
 import { describeBonus, describeBundleContents, describeTxItems, txDiscountTotal } from './reportModel.js';
 
-export const CHANNEL_LABELS = { onsite: '現場', preorder: '預購', online: '電商' };
-export const UNCATEGORIZED = '未分類';
-const NO_METHOD = '（未設定收款方式）';
+export const CHANNEL_LABELS = { onsite: t('xlsx.onsiteShort'), preorder: t('xlsx.preorder'), online: t('xlsx.online') };
+export const UNCATEGORIZED = t('common.uncategorized');
+const NO_METHOD = t('tx.noMethod');
 
 const num = (v) => Number(v) || 0;
 
@@ -33,10 +35,10 @@ export function channelLabel(tx) {
 export function paymentText(tx) {
   const method = tx?.payments?.[0]?.methodName ?? '';
   const channel = channelOf(tx);
-  if (channel === 'online') return tx.platform ?? (method || '電商');
+  if (channel === 'online') return tx.platform ?? (method || t('xlsx.online'));
   if (channel === 'preorder') {
-    if (num(tx.subtotal) === 0) return '已付清';
-    return num(tx.depositAlreadyPaid) > 0 ? `訂金＋${method || NO_METHOD}` : method || NO_METHOD;
+    if (num(tx.subtotal) === 0) return t('tx.paidUp');
+    return num(tx.depositAlreadyPaid) > 0 ? tf('tx.depositPlus', { method: method || NO_METHOD }) : method || NO_METHOD;
   }
   return method || NO_METHOD;
 }
@@ -64,7 +66,7 @@ function addMoney(map, name, amount, extra = {}) {
   map.set(name, row);
 }
 
-export function buildSalesReport({ period, transactions, products = [], categories = [] }) {
+export function buildSalesReport({ period, transactions, products = [], categories = [], price = regionOf(null).price }) {
   const all = (transactions ?? [])
     .filter((tx) => inPeriod(tx.date, period))
     .sort((a, b) => num(a.createdAt) - num(b.createdAt));
@@ -98,7 +100,7 @@ export function buildSalesReport({ period, transactions, products = [], categori
       name: describeTxItems(tx),
       payment: paymentText(tx),
       amount: num(tx.subtotal),
-      note: [`原 NT$${num(tx.subtotal)}`, tx.voidReason, tx.note].filter(Boolean).join('；'),
+      note: [tf('tx.original', { price: price(num(tx.subtotal)) }), tx.voidReason, tx.note].filter(Boolean).join('；'),
     })),
   };
 }
@@ -189,23 +191,23 @@ function buildLines(txs, products) {
       const contents = it.kind === 'bundle' ? describeBundleContents(it) : '';
       own.push({
         ...base, type: 'item', name: it.productName ?? product?.name ?? '', qty: num(it.qty), price: num(it.unitPrice),
-        amount: num(it.qty) * num(it.unitPrice), extra: contents ? `內含：${contents}` : '', categoryIds: product?.categoryIds ?? [],
+        amount: num(it.qty) * num(it.unitPrice), extra: contents ? tf('tx.contains', { contents }) : '', categoryIds: product?.categoryIds ?? [],
       });
     }
     for (const d of tx.discounts ?? []) {
       if (!num(d.amount)) continue;
       const times = num(d.times) > 1 ? ` ×${d.times}` : '';
-      own.push({ ...base, type: 'discount', name: `折抵：${d.ruleName ?? d.ruleId ?? ''}${times}`, qty: null, price: null, amount: -num(d.amount), extra: '' });
+      own.push({ ...base, type: 'discount', name: tf('tx.discount', { v: d.ruleName ?? d.ruleId ?? '', times }), qty: null, price: null, amount: -num(d.amount), extra: '' });
     }
     // 預購總價可能含運費或優惠，跟商品金額加起來不同：獨立一列，明細合計才會等於實際收到的錢
     const diff = paidTotal(tx) - own.reduce((s, l) => s + l.amount, 0);
     if (diff !== 0) {
-      own.push({ ...base, type: 'diff', name: '價差（總價和商品金額不同）', qty: null, price: null, amount: diff, extra: '' });
+      own.push({ ...base, type: 'diff', name: t('tx.diff'), qty: null, price: null, amount: diff, extra: '' });
       mismatches.push({ receiptNo: base.receiptNo, amount: diff });
     }
     const gifts = (tx.bonusesTriggered ?? []).map(describeBonus).filter(Boolean).join('、');
     own.forEach(({ extra, ...line }, i) => {
-      lines.push({ ...line, note: [extra, i === 0 && gifts ? `贈品：${gifts}` : '', tx.note].filter(Boolean).join('；') });
+      lines.push({ ...line, note: [extra, i === 0 && gifts ? tf('tx.gifts', { gifts }) : '', tx.note].filter(Boolean).join('；') });
     });
   });
   return { lines, mismatches };

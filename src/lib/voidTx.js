@@ -6,9 +6,10 @@
  * 報表和 Excel 的數字一律不計入；Excel「銷售明細」最下面另外列出。
  * 實際寫入資料庫的動作在 db.js 的 voidTransaction()。
  */
+import { t } from '../i18n/t.js';
 import { perUnitUsage } from './cart.js';
 
-export const VOID_REASON_PRESETS = ['結錯帳', '客人退款'];
+export const VOID_REASON_PRESETS = [t('void.reason.mistake'), t('void.reason.refund')];
 export const VOID_REASON_MAX = 100;
 
 export function isVoided(tx) {

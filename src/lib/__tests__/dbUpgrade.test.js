@@ -3,7 +3,7 @@ import Dexie from 'dexie';
 import { it, expect } from 'vitest';
 
 /** 模擬使用者手機上已經有 v1.1.7（DB v5）的資料，開啟新版後自動升級 */
-it('DB v5 → v6：原本的資料一筆不少，並加入電商場次', async () => {
+it('DB v5 → v7：原本的資料一筆不少，加入電商場次，場次補上台幣與台北', async () => {
   const old = new Dexie('UtakasseDB');
   old.version(5).stores({
     events: 'id, name, status, date, createdAt',
@@ -23,8 +23,8 @@ it('DB v5 → v6：原本的資料一筆不少，並加入電商場次', async (
 
   const { default: db } = await import('../../db.js');
   await db.open();
-  expect(db.verno).toBe(6);
-  expect(await db.events.get('e1')).toEqual(evt);
+  expect(db.verno).toBe(7);
+  expect(await db.events.get('e1')).toEqual({ ...evt, currency: 'TWD', timeZone: 'Asia/Taipei' });
   expect(await db.events.get('evt-online')).toMatchObject({ name: '電商銷售', status: 'inactive' });
   expect(await db.products.toArray()).toEqual([product]);
   expect(await db.preOrders.toArray()).toEqual([po]);

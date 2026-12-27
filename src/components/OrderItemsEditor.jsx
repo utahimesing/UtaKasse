@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Plus, Minus, Trash2 } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import BundlePickerModal from './BundlePickerModal.jsx';
+import Stepper from './Stepper.jsx';
 import { t, tf } from '../i18n/t.js';
-import { ui, border, surface, shadow } from '../lib/uiPalette.js';
+import { border, icon, kit, radius, ui } from '../lib/uiPalette.js';
+import { useRegion } from '../lib/useRegion.js';
 import { describeComponents, makeBundleLine } from '../lib/cart.js';
 import { availableOf } from '../lib/inventory.js';
 import { addProductLine, setQty, setUnitPrice } from '../lib/orderDraft.js';
@@ -12,30 +14,13 @@ import { addProductLine, setQty, setUnitPrice } from '../lib/orderDraft.js';
  * 上面是已加入的商品（數量、單價可改），下面點一下商品就加入。
  * 不會擋超量：訂單可能已經成立了，由外層表單顯示提醒。
  */
-const S = {
-  line: { padding: '10px 0', borderBottom: `1px solid ${ui.lineSoft}` },
-  caption: { color: ui.muted, fontWeight: 600, fontSize: 12 },
-  round: {
-    width: 44, height: 44, padding: 0, borderRadius: 10, border: border.solidSm, background: ui.white, color: ui.ink,
-    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0,
-  },
-  price: {
-    width: 84, minHeight: 44, boxSizing: 'border-box', padding: '0 10px', borderRadius: 10, border: border.solidSm,
-    background: ui.white, color: ui.ink, fontWeight: 700, fontSize: 16, fontFamily: 'inherit', textAlign: 'right',
-  },
-  search: {
-    width: '100%', boxSizing: 'border-box', minHeight: 44, padding: '10px 14px', borderRadius: 10, border: border.solidSm,
-    background: ui.white, color: ui.ink, fontWeight: 600, fontSize: 16, fontFamily: 'inherit',
-  },
-  pickList: { ...surface.card, boxShadow: shadow.sm, marginTop: 10, maxHeight: 264, overflowY: 'auto' },
-  pickRow: {
-    width: '100%', minHeight: 48, padding: '8px 12px', border: 'none', borderBottom: `1px solid ${ui.lineSoft}`,
-    background: 'transparent', color: ui.ink, fontFamily: 'inherit', textAlign: 'left', cursor: 'pointer',
-    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
-  },
+const pickRow = {
+  ...kit.split, width: '100%', minHeight: 54, padding: '6px 12px', border: 'none', borderBottom: border.line,
+  background: 'transparent', color: ui.ink, textAlign: 'left', cursor: 'pointer',
 };
 
 export default function OrderItemsEditor({ lines, onChange, products, reservations }) {
+  const { price } = useRegion();
   const [query, setQuery] = useState('');
   const [bundlePicking, setBundlePicking] = useState(null);
 
@@ -55,23 +40,17 @@ export default function OrderItemsEditor({ lines, onChange, products, reservatio
 
   return (
     <div>
-      {lines.length === 0 ? <div style={{ ...S.caption, padding: '6px 0 12px' }}>{t('order.noItems')}</div> : null}
+      {lines.length === 0 ? <div style={{ ...kit.caption, padding: '6px 0 12px' }}>{t('order.noItems')}</div> : null}
       {lines.map((l) => (
-        <div key={l.key} style={S.line}>
-          <div style={{ fontWeight: 800 }}>{l.productName}</div>
-          {l.kind === 'bundle' ? <div style={S.caption}>{describeComponents(l.components)}</div> : null}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
-            <button type="button" style={S.round} aria-label={l.qty > 1 ? `${l.productName} 減少` : `移除 ${l.productName}`} onClick={() => onChange(setQty(lines, l.key, l.qty - 1))}>
-              {l.qty > 1 ? <Minus size={18} /> : <Trash2 size={18} />}
-            </button>
-            <span style={{ minWidth: 28, textAlign: 'center', fontWeight: 800, fontSize: 17 }}>{l.qty}</span>
-            <button type="button" style={S.round} aria-label={`${l.productName} 增加`} onClick={() => onChange(setQty(lines, l.key, l.qty + 1))}>
-              <Plus size={18} />
-            </button>
-            <label style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, ...S.caption }}>
+        <div key={l.key} style={{ ...kit.row, padding: '10px 0' }}>
+          <b style={{ fontSize: 16 }}>{l.productName}</b>
+          {l.kind === 'bundle' ? <div style={kit.caption}>{describeComponents(l.components)}</div> : null}
+          <div style={{ ...kit.split, marginTop: 6 }}>
+            <Stepper name={l.productName} value={l.qty} onDec={() => onChange(setQty(lines, l.key, l.qty - 1))} onInc={() => onChange(setQty(lines, l.key, l.qty + 1))} />
+            <label style={{ ...kit.caption, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
               {t('order.unitPrice')}
               <input
-                type="number" inputMode="numeric" min={0} style={S.price} value={l.unitPrice}
+                type="number" inputMode="numeric" min={0} style={{ ...kit.input, width: 92, marginTop: 0, textAlign: 'right' }} value={l.unitPrice}
                 onFocus={(e) => e.target.select()}
                 onChange={(e) => onChange(setUnitPrice(lines, l.key, e.target.value))}
               />
@@ -80,20 +59,20 @@ export default function OrderItemsEditor({ lines, onChange, products, reservatio
         </div>
       ))}
 
-      <input style={{ ...S.search, marginTop: 12 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('order.searchProduct')} />
-      <div style={S.pickList}>
-        {visible.length === 0 ? <div style={{ ...S.caption, padding: 14 }}>{t('order.noProduct')}</div> : null}
+      <input type="search" aria-label={t('order.searchProduct')} style={{ ...kit.input, marginTop: 12 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('order.searchProduct')} />
+      <div style={{ border: border.line, borderRadius: radius.lg, marginTop: 8, maxHeight: 280, overflowY: 'auto' }}>
+        {visible.length === 0 ? <div style={{ ...kit.caption, padding: 14 }}>{t('order.noProduct')}</div> : null}
         {visible.map((p) => {
           const available = getStock(p.id);
           return (
-            <button key={p.id} type="button" style={S.pickRow} onClick={() => pick(p)}>
+            <button key={p.id} type="button" style={pickRow} onClick={() => pick(p)}>
               <span style={{ minWidth: 0 }}>
-                <span style={{ display: 'block', fontWeight: 700, fontSize: 15 }}>{p.name}</span>
-                <span style={S.caption}>
-                  NT${p.price}・{available === null ? t('order.unlimited') : tf('order.available', { n: Math.max(0, available) })}
+                <span style={{ display: 'block', fontWeight: 700, fontSize: 16 }}>{p.name}</span>
+                <span style={kit.caption}>
+                  {price(p.price)}・{available === null ? t('order.unlimited') : tf('order.available', { n: Math.max(0, available) })}
                 </span>
               </span>
-              <Plus size={20} />
+              <Plus size={icon.button} color={ui.green} style={{ flexShrink: 0 }} />
             </button>
           );
         })}

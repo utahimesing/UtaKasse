@@ -11,13 +11,17 @@
  * - DB v6（App v1.2.0）：庫存連動
  *     events 加入固定的「電商銷售」；preOrders.status 多一種 'cancelled'（已取消）
  *
+ * - DB v7（App v2.0.0）：events 加上 currency（幣別）與 timeZone（時區），舊場次補台幣、台北
+ *
  * 函式名沿用需求單的 migrateBonusRuleV3toV4：它負責把「v5 以前」的規則轉成新格式。
  */
 
+import { t } from '../i18n/t.js';
 import { withOnlineEvent } from './events.js';
+import { withRegion } from './region.js';
 
-export const CURRENT_BACKUP_VERSION = 6;
-export const SUPPORTED_BACKUP_VERSIONS = [3, 4, 5, 6];
+export const CURRENT_BACKUP_VERSION = 7;
+export const SUPPORTED_BACKUP_VERSIONS = [3, 4, 5, 6, 7];
 
 function makeSlotId(ruleId) {
   return `slot-${ruleId ?? 'legacy'}-1`;
@@ -42,7 +46,7 @@ export function migrateBonusRuleV3toV4(rule) {
       triggerType: 'combo',
       rewardType: 'gift',
       slots: [
-        { id: makeSlotId(rule.id), label: '指定商品', qty, poolProductIds: ids },
+        { id: makeSlotId(rule.id), label: t('slot.legacyLabel'), qty, poolProductIds: ids },
       ],
       comboPrice: null,
     };
@@ -69,14 +73,14 @@ export function normalizeProductV5(product) {
 }
 
 /**
- * 把整份備份（v3～v6）轉成 v6。不會改到傳入的物件。
+ * 把整份備份（v3～v7）轉成 v7。不會改到傳入的物件。
  */
 export function migrateBackupPayload(data) {
   if (!data || typeof data !== 'object') return data;
   return {
     ...data,
     version: CURRENT_BACKUP_VERSION,
-    events: withOnlineEvent(data.events),
+    events: withOnlineEvent(data.events).map(withRegion),
     products: (data.products ?? []).map(normalizeProductV5),
     bonusRules: (data.bonusRules ?? []).map(migrateBonusRuleV3toV4),
   };

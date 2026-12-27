@@ -1,10 +1,11 @@
+import { t } from '../i18n/t.js';
 import { useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import Button from './Button.jsx';
-import { ui } from '../lib/uiPalette.js';
+import { icon, kit } from '../lib/uiPalette.js';
 
 /**
- * 檔案選擇按鈕（Neo-Brutalism）
+ * 檔案選擇按鈕
  * 取代瀏覽器原生的「Choose File / No file chosen」：
  * 原生 input 藏起來，改用 secondary 按鈕觸發，旁邊用中文顯示檔名。
  *
@@ -14,7 +15,7 @@ import { ui } from '../lib/uiPalette.js';
  * - disabled  是否停用
  * - onSelect  (file) => void，選到檔案時呼叫
  */
-export default function FilePickerButton({ accept, label = '選擇檔案', disabled = false, onSelect }) {
+export default function FilePickerButton({ accept, label = t('common.chooseFile'), disabled = false, onSelect }) {
   const inputRef = useRef(null);
   const [fileName, setFileName] = useState('');
 
@@ -40,18 +41,18 @@ export default function FilePickerButton({ accept, label = '選擇檔案', disab
         size="md"
         disabled={disabled}
         onClick={() => inputRef.current?.click()}
-        leftIcon={<Upload size={16} color={disabled ? ui.disabledText : ui.ink} />}
+        leftIcon={<Upload size={icon.button} />}
       >
         {label}
       </Button>
       <span
         style={{
-          fontSize: 12, fontWeight: 600, color: ui.muted,
+          ...kit.caption,
           minWidth: 0, flex: '1 1 120px',
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}
       >
-        {fileName || '尚未選擇檔案'}
+        {fileName || t('common.noFile')}
       </span>
     </div>
   );
