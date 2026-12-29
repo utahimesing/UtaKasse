@@ -1,0 +1,4 @@
+// 抽格檢查：node preview.mjs 07（每個動作各抽一格）　加 est 用估算時間，不用等錄音
+import {execFileSync} from 'node:child_process';import fs from 'node:fs';import {render} from './render.mjs';import {voice} from './voice.mjs';import {FF,WORK} from './common.mjs';
+const est=process.argv.includes('est');for(const n of process.argv.slice(2).filter(x=>x!=='est')){if(est)await voice(n,{estimate:true});const T=await render(n,{at:T=>[1,...T.taps.map(x=>x[0]+.02),...T.hls.map(h=>h[0]+.75),...T.cards.map(c=>c.b-.25),...T.caps.filter((c,i)=>!T.taps.some(x=>x[0]>c.a&&x[0]<c.b)&&!T.hls.some(h=>h[0]<c.b&&h[1]>c.a)&&!T.cards.some(h=>h.a<c.b&&h.b>c.a)).map(c=>(c.a+c.b)/2),T.dur-.5].sort((a,b)=>a-b)});const c=fs.readdirSync(`${T.D}/prev`).length;console.log(n,T.dur.toFixed(1)+' 秒',c+' 格');
+execFileSync(FF,['-v','error','-y','-framerate','1','-i',`${T.D}/prev/%03d.jpg`,'-vf',`scale=216:384,tile=11x${Math.ceil(c/11)}:padding=2:color=red,format=yuv444p`,'-frames:v','1',`${WORK}/prev_${n}.jpg`])}

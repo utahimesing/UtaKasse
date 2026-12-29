@@ -1,0 +1,3 @@
+// 檢查做好的影片：node check.mjs 01 02。看長度、音量、黑畫面、音畫長度差
+import {spawnSync} from 'node:child_process';import path from 'node:path';import {FF,OUT,loadEp} from './common.mjs';
+for(const n of process.argv.slice(2)){const f=path.join(OUT,(await loadEp(n)).file+'.mp4');const r=spawnSync(FF,['-hide_banner','-i',f,'-vf','scale=270:-1,blackdetect=d=0.05','-af','ebur128=peak=true','-f','null','-'],{encoding:'utf8',maxBuffer:1e9}).stderr;const s=r.slice(r.lastIndexOf('Summary'));console.log(n,r.match(/Duration: ([\d:.]+)/)?.[1],r.match(/, (\d+x\d+)/)?.[1],'音量',s.match(/I:\s+(-?[\d.]+)/)?.[1],'最大',s.match(/Peak:\s+(-?[\d.]+)/)?.[1],'黑畫面',(r.match(/black_start/g)||[]).length)}
