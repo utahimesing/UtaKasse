@@ -44,3 +44,14 @@ UtaKasse-web-OAth.json
 
 # Claude Code 個人設定（每台電腦不同）
 .claude/settings.local.json
+
+# 影片與配音素材（太大，不進 git；成品在本機與剪輯資料夾保管）
+docs/tutorial/video/*.mp4
+docs/tutorial/video/*.mp3
+docs/tutorial/video/*.srt
+docs/tutorial/video/剪輯素材/
+docs/tutorial/video/舊版影片/
+
+# 專案私人說明與臨時圖（不進 GitHub）
+/CLAUDE.md
+/Gemini_Generated_Image_*.jpeg
