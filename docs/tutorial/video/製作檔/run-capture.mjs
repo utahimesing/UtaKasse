@@ -1,0 +1,1 @@
+import {capture} from './capture.mjs';const ns=process.argv.slice(2),q=[...ns];await Promise.all(Array.from({length:3},async()=>{while(q.length){const n=q.shift();try{console.log(await capture(n))}catch(e){console.log('✗',e.message)}}}));

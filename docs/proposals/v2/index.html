@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>姬帳改版提案</title>
+<meta name="claude:search" content="同人場記帳 App「姬帳 UtaKasse」的改版提案。內含可以點的手機示意稿（收銀、訂單、庫存、報表），示範預購保留與電商登記如何連動庫存，並比較新舊報表格式、圖示大小與執行順序。深綠底、橘色重點。A POS app redesign proposal with a clickable prototype.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1f1b);--ink:light-dark(#16211e,#edf3f0);--sub:light-dark(#53625d,#a9bab4);--line:light-dark(#d5dfdb,#2b443d);--soft:light-dark(#eef3f0,#142c26);--green:light-dark(#174a41,#8fd0bd);--band:#174a41;--or:#ff9f1c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 'DM Sans','Noto Sans TC','Microsoft JhengHei',sans-serif;overflow-x:clip}
+.band{padding:clamp(36px,5vw,72px) max(5vw,16px)}.in{max-width:1160px;margin:auto}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.12;margin:0 0 18px;font-weight:900}
+h2{font-size:clamp(26px,3.4vw,36px);line-height:1.2;margin:0 0 12px;font-weight:900;text-wrap:balance}
+h3{font-size:18px;margin:0 0 4px;font-weight:700}
+p{margin:0 0 14px;max-width:44em}ul{margin:0 0 14px;padding-left:1.2em}li{margin:4px 0}
+.sub{color:var(--sub)}small{font-size:14px}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+.hero{background:var(--band);color:#fff}.hero .sub{color:#c4d8d1}
+.hero .in{display:grid;grid-template-columns:minmax(0,1fr) 391px;gap:clamp(28px,5vw,72px);align-items:center}
+.look{display:grid;gap:10px;margin:22px 0;max-width:460px}
+.look button{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;text-align:left;padding:12px 14px;min-height:64px;background:transparent;color:#fff;border:1.5px solid #5d8279;border-radius:12px}
+.look button[aria-pressed=true]{background:#fff;color:#16211e;border-color:#fff}
+.look i{display:flex;border-radius:8px;overflow:hidden;border:1px solid #0003}.look i b{width:16px;height:36px}
+.look small{display:block;opacity:.8;line-height:1.4}
+nav.scroll{display:flex;gap:4px;overflow-x:auto;padding:8px max(5vw,16px);border-bottom:1px solid var(--line)}
+nav.scroll a{flex:none;padding:10px 12px;color:var(--ink);text-decoration:none;font-weight:500}nav.scroll a:hover{text-decoration:underline}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px 14px 12px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:14px;color:var(--sub);font-weight:500}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:start}
+.soft{background:var(--soft)}
+.tag{display:inline-block;background:var(--or);color:#16211e;font-weight:700;font-size:13px;line-height:1;padding:5px 8px;border-radius:6px;margin-right:6px}
+/* 庫存條 */
+.bar{display:flex;height:64px;border-radius:10px;overflow:hidden;margin:18px 0 8px;font-weight:700;color:#fff}
+.bar span{display:grid;place-items:center;text-align:center;line-height:1.25;font-size:15px}
+/* 報表對照 */
+.xl{border:1px solid var(--line);background:#fff;color:#16211e;font-size:13px}.xl table{min-width:0}.xl th,.xl td{padding:5px 8px;border:1px solid #dfe6e3;white-space:nowrap;color:inherit;font-size:13px;line-height:1.5}
+.old td,.old th{padding:3px 5px!important;font-size:11px!important}.old .z{color:#8a9591}
+.new th{background:#174a41;color:#fff;border-color:#174a41}.new td{border-width:0 0 1px}.new .s td{background:#edf2f0;font-weight:700}
+.sizes{display:flex;flex-wrap:wrap;gap:28px 44px;align-items:end;margin:20px 0}.sizes div{text-align:center}.sizes svg{display:block;margin:0 auto 8px}
+ol.step{list-style:none;padding:0;margin:20px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}ol.step li{border-top:4px solid var(--green);padding-top:14px;margin:0}
+.ask{background:var(--band);color:#fff}.ask .two>div{border-top:1px solid #5d8279;padding-top:14px}.ask .sub{color:#c4d8d1}
+a{color:var(--green)}
+/* ===== 手機示意稿 ===== */
+.dev{width:100%;max-width:391px;margin:auto;padding:8px;border-radius:44px;background:#0a1512;box-shadow:0 24px 60px #0006}
+.ph{--pb:#fff;--card:#fff;--fill:#f0f4f2;--pi:#16211e;--ps:#5b6a65;--pl:#dde5e1;--pr:#174a41;--prt:#fff;--sel:#174a41;--selt:#fff;--bw:1px;--bc:#dde5e1;--cta:none;--in:#e6efeb;
+ position:relative;height:760px;border-radius:36px;overflow:hidden;background:var(--pb);color:var(--pi);display:flex;flex-direction:column;font-size:15px;line-height:1.4}
+.ph[data-look=b]{--pb:#e3f7f4;--fill:#fff;--pl:#cfe3df;--pr:#1a1a1a;--sel:#ffbf69;--selt:#1a1a1a;--bw:1.5px;--bc:#1a1a1a;--cta:0 4px 0 #1a1a1a;--in:#fff1dc}
+.ph svg{flex:none}.ph button{border:0;background:none;padding:0}
+.top{display:flex;align-items:center;justify-content:space-between;padding:12px 8px 4px 16px}.top b{font-size:17px}.top .ev{display:flex;align-items:center;gap:4px;min-height:44px;font-weight:700;font-size:17px}
+.ib{width:44px;height:44px;display:grid;place-items:center}
+.chips{display:flex;gap:8px;padding:2px 16px 10px;overflow-x:auto;scrollbar-width:none}.chips button{flex:none;min-height:44px;padding:0 16px;border-radius:99px;background:var(--fill);font-weight:500;border:var(--bw) solid transparent}.chips [aria-pressed=true]{background:var(--sel);color:var(--selt);font-weight:700;border-color:var(--bc)}
+.body{flex:1;overflow-y:auto;padding:0 16px 14px;scrollbar-width:none}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.ph .p{text-align:left;border:var(--bw) solid var(--bc);border-radius:12px;background:var(--card);overflow:hidden;position:relative;display:block}
+.ph .p.on{background:var(--in);outline:2.5px solid var(--or);outline-offset:-1px}.p[disabled]{opacity:.45}
+.p .art{display:block;aspect-ratio:1/.86;width:100%}.p .t{padding:6px 8px 8px;display:block}.p .t b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p .r{display:flex;justify-content:space-between;align-items:baseline;font-size:15px;font-weight:700}.p .r small{font-size:12px;font-weight:500;color:var(--ps)}.p .r .low{color:#a84300;font-weight:700}
+.p .q{position:absolute;top:6px;right:6px;min-width:26px;height:26px;border-radius:13px;background:var(--or);color:#16211e;font-weight:800;display:grid;place-items:center;font-size:15px}
+.cartbar{display:flex;gap:8px;padding:10px 16px;border-top:1px solid var(--pl);background:var(--card)}
+.ph .cta{background:var(--or);color:#16211e;font-weight:800;border-radius:12px;min-height:54px;padding:0 16px;flex:1;display:flex;align-items:center;justify-content:space-between;font-size:20px;border:var(--bw) solid var(--or);box-shadow:var(--cta)}.ph[data-look=b] .cta{border-color:#1a1a1a}.ph .cta[disabled]{background:var(--fill);color:var(--ps);border-color:var(--pl);box-shadow:none;justify-content:center;font-size:17px;cursor:default}
+.cta small{font-size:15px;font-weight:700}
+.ph .sq{width:54px;border-radius:12px;background:var(--fill);display:grid;place-items:center;border:var(--bw) solid var(--pl)}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);padding:4px 8px 12px;border-top:1px solid var(--pl);background:var(--card)}.ph .tabs button{min-height:56px;display:grid;place-items:center;align-content:center;gap:2px;font-size:13px;font-weight:500;color:var(--ps)}.ph .tabs [aria-current=page]{color:var(--pr);font-weight:800}.tabs span{padding:2px 16px;border-radius:99px;display:grid}.tabs [aria-current=page] span{background:var(--sel);color:var(--selt)}
+.seg{display:flex;background:var(--fill);border-radius:12px;padding:3px;margin-bottom:12px;border:var(--bw) solid var(--pl)}.ph .seg button{flex:1;min-height:44px;border-radius:9px;font-weight:500}.ph .seg [aria-pressed=true]{background:var(--sel);color:var(--selt);font-weight:700}
+.row{padding:12px 0;border-bottom:1px solid var(--pl)}.row .h{display:flex;justify-content:space-between;gap:10px;align-items:center}.row b{font-size:16px}.row small,.mut{color:var(--ps);font-size:13.5px}
+.ph .btn{min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--pr);color:var(--pr);font-weight:700;flex:none}.ph .btn.f{background:var(--pr);color:var(--prt)}.ph .wide{width:100%;min-height:50px;display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:6px}
+.sb{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--fill);margin:7px 0 4px}.sb i{background:var(--pr)}.sb i+i{background:var(--or)}
+.big{font-size:40px;font-weight:800;line-height:1.1}.kv{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--pl)}
+.sheet{position:absolute;inset:0;background:var(--pb);display:flex;flex-direction:column;z-index:3}.sheet[hidden]{display:none}.sheet .hd{display:flex;justify-content:space-between;align-items:center;padding:12px 8px 4px 16px;font-size:19px;font-weight:800}
+.stp{display:flex;align-items:center;gap:2px}.stp button{width:44px;height:44px;border-radius:10px;background:var(--fill)!important;display:grid;place-items:center;border:var(--bw) solid var(--pl)!important}.stp button[disabled]{opacity:.35}.stp b{width:30px;text-align:center}
+.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.ph .quick button{min-height:52px;border-radius:10px;background:var(--fill);font-weight:700;font-size:17px;border:var(--bw) solid var(--pl)}.ph .quick [aria-pressed=true]{background:var(--in);outline:2.5px solid var(--or)}
+.ph label{display:block;font-weight:700;margin:10px 0 4px}.ph input{width:100%;min-height:46px;border:1.5px solid var(--pl);border-radius:10px;padding:0 12px;background:var(--card);color:var(--pi);font-size:16px}
+.toast{position:absolute;left:16px;right:16px;bottom:92px;background:#16211e;color:#fff;border-radius:12px;padding:12px 16px;font-weight:500;z-index:5}.toast[hidden]{display:none}
+.shot{width:100%;height:auto;max-width:300px;border-radius:24px;display:block;border:1px solid var(--line)}
+@media(max-width:900px){.hero .in,.two{grid-template-columns:minmax(0,1fr)}ol.step{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:12px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0}.stack td:first-child{font-weight:700}.stack td:nth-child(2){color:var(--sub)}}
+@media(prefers-reduced-motion:no-preference){.p,.cta{transition:transform .08s}.p:active,.cta:active{transform:scale(.97)}}
+</style></head><body>
+
+<section class="band hero"><div class="in"><div>
+<h1>姬帳改版提案</h1>
+<p>我建議這次改三件事，順序是：先讓預購、電商、現場共用同一份庫存，再把報表改成直式，最後換整套介面。庫存排第一，因為現在真的會超賣。</p>
+<p class="sub">這支手機可以直接點。試試看把海報A加到上限：在庫有 5 張，但 3 張已經被預購，所以只能賣 2 張。</p>
+<div class="look" role="group" aria-label="視覺方向">
+<button type="button" id="la" aria-pressed="true"><i><b style="background:#174a41"></b><b style="background:#fff"></b><b style="background:#ff9f1c"></b></i><span><b>方向 A：墨綠（推薦）</b><small>顏色取自你現在的 Logo。細線、白底，只有結帳是橘色。</small></span></button>
+<button type="button" id="lb" aria-pressed="false"><i><b style="background:#e3f7f4"></b><b style="background:#ffbf69"></b><b style="background:#1a1a1a"></b></i><span><b>方向 B：橘薄荷收斂版</b><small>保留現在的配色和黑框，但線變細，陰影只留在結帳。</small></span></button>
+</div></div>
+<div class="dev"><div class="ph" id="ph" data-look="a"></div></div>
+</div></section>
+
+<nav class="scroll" aria-label="段落"><a href="#audit">盤點結果</a><a href="#stock">庫存連動</a><a href="#online">電商銷售</a><a href="#report">報表</a><a href="#ui">介面與圖示</a><a href="#plan">執行順序</a><a href="#ask">要你決定的事</a></nav>
+
+<section class="band" id="audit"><div class="in">
+<h2>盤點結果：最嚴重的是庫存，不是外觀</h2>
+<p class="sub">依影響大小排列。前三項會直接造成帳或庫存出錯。</p>
+<table class="stack"><thead><tr><th style="width:27%">現在的狀況</th><th style="width:36%">會發生什麼事</th><th>改法</th></tr></thead><tbody>
+<tr><td>預購不會保留庫存</td><td>實測：庫存 5、預購已訂 3，收銀台還是能賣掉 5 個。之後預購取件顯示成功，實際扣掉 0 個，沒有任何警告。</td><td>收銀台改看「可賣量」＝在庫－預購保留。取件時不足要跳出警告。</td></tr>
+<tr><td>電商銷售沒有地方登記</td><td>報表早就留了「通販」欄位，但 App 裡沒有任何畫面能輸入，所以永遠是 0。</td><td>新增電商登記，存檔當下就扣庫存。</td></tr>
+<tr><td>在預購頁切換場次，收銀台也會跟著換</td><td>只是想查另一場的名單，之後的現場銷售就會記到錯的場次。</td><td>查看名單和「目前營業場次」分開。</td></tr>
+<tr><td>同一份預購 CSV 匯入兩次，會變成兩份訂單</td><td>現在只是名單重複；庫存連動之後，會變成重複保留。</td><td>用訂單編號比對，匯入前先列出「新增幾筆、重複幾筆」。</td></tr>
+<tr><td>預購單只能用 CSV 匯入</td><td>現場有人臨時要保留、改數量或棄單，都沒有辦法處理。</td><td>可以手動新增、修改、取消。取消後立刻釋出庫存。</td></tr>
+<tr><td>收銀台第一屏只看得到 4 個商品</td><td>頁首被三個連結撐成兩行，約佔畫面 15%。商品多的攤位要一直捲。</td><td>改 3 欄，頁首只留場次和設定，連結搬進設定。示意稿的第一屏看得到 9 個。</td></tr>
+<tr><td>報表只能看單日</td><td>兩天的場次要自己把兩份檔案加起來。</td><td>可以選單日，或整個場次。</td></tr>
+</tbody></table></div></section>
+
+<section class="band soft" id="stock"><div class="in"><div class="two"><div>
+<h2>庫存只有一份，三個地方一起扣</h2>
+<p>每個商品只看三個數字：在庫、預購保留、可賣。收銀台上顯示的永遠是「可賣」。</p>
+<div class="bar" role="img" aria-label="海報A 在庫 5：預購保留 3，可賣 2"><span style="width:60%;background:#ff9f1c;color:#16211e">預購保留 3</span><span style="width:40%;background:#174a41">可賣 2</span></div>
+<p class="sub">海報A，在庫 5</p>
+</div><div><table><thead><tr><th>動作</th><th class="n">在庫</th><th class="n">保留</th><th class="n">可賣</th></tr></thead><tbody>
+<tr><td>新增預購 1 個</td><td class="n">不變</td><td class="n">＋1</td><td class="n">－1</td></tr>
+<tr><td>預購取件</td><td class="n">－1</td><td class="n">－1</td><td class="n">不變</td></tr>
+<tr><td>取消預購</td><td class="n">不變</td><td class="n">－1</td><td class="n">＋1</td></tr>
+<tr><td>現場賣出</td><td class="n">－1</td><td class="n">不變</td><td class="n">－1</td></tr>
+<tr><td>登記電商訂單</td><td class="n">－1</td><td class="n">不變</td><td class="n">－1</td></tr>
+</tbody></table></div></div>
+<p style="margin-top:22px"><b>可賣量是 0 的時候：</b>收銀台會擋下來，並告訴你「剩下的是誰的預購」。確定要賣，就先取消或修改那張預購單。</p></div></section>
+
+<section class="band" id="online"><div class="in"><div class="two"><div>
+<h2>要有「電商銷售」，但不要做成一般場次</h2>
+<p>你想的方向是對的。我建議把它做成場次清單裡固定的一項，新增不了、刪不掉，也不能設成「營業中」。</p>
+<p>原因是姬帳一次只有一個營業中的場次。如果電商也是普通場次，你為了登記訂單切過去、忘了切回來，接下來現場賣的每一筆都會記到電商。</p>
+<p>報表的場次選單會多出「電商銷售」，可以單獨看，也可以跟場次一起看。</p>
+</div><div><h3>登記一筆只要四步</h3>
+<ul><li>選平台：賣貨便、蝦皮、BOOTH，或自己加</li><li>點商品和數量，金額自動帶入，也可以改成實收</li><li>填訂單編號（選填），重複登記時會提醒</li><li>存檔，庫存馬上扣；買家退單就用現有的「作廢」加回來</li></ul>
+<h3 style="margin-top:22px">這個做法防不了的情況</h3>
+<p>姬帳不會知道平台剛剛賣掉了什麼。在你手動登記之前，現場還是可能賣掉同一件。庫存很少的商品，我建議再加一個「電商配額」：先切出幾個只給平台賣，現場看不到。這項可以第二階段再做。</p></div></div></div></section>
+
+<section class="band soft" id="report"><div class="in">
+<h2>報表花，是因為一個商品佔一欄</h2>
+<p>同一天的 10 筆交易，現在的流水帳有 21 欄，120 個商品格裡有 102 個是 0。商品越多，表就越寬。</p>
+<h3>現在：流水帳（只截商品欄）</h3>
+<div class="scroll xl old" id="old" tabindex="0" role="region" aria-label="現在的流水帳"></div>
+<h3 style="margin-top:32px">改成：商品統計，一個商品一列</h3>
+<div class="scroll xl new" id="neu" tabindex="0" role="region" aria-label="新的商品統計"></div>
+<div class="two" style="margin-top:32px"><div><h3>工作表固定 3 張</h3><ul>
+<li><b>總覽：</b>現場收到多少、場外已收多少、總銷售額、對帳是否相符。一頁印得下。</li>
+<li><b>商品統計：</b>現場、預購、電商各賣幾個，每個類別有小計。</li>
+<li><b>銷售明細：</b>一個品項一列，可以篩選和加總，折抵自己佔一列。</li></ul></div>
+<div><h3>拿掉或移走的東西</h3><ul>
+<li>每個類別各一張的分頁，改成類別小計。合攤要分帳的人，匯出時可以再勾選。</li>
+<li>「區塊二」「A 型／B 型」這類只有開發時看得懂的字，改成「已付清」「待收尾款」。</li>
+<li>0 改成「–」，作廢的交易移到明細最下面。</li></ul></div></div>
+<p class="sub"><small>嬌小的收銀機公開頁面只寫「可按日匯出 CSV」，我看不到它實際的欄位，所以這版是照你說的「清楚」這個原則設計，不是照它的格式。</small></p></div></section>
+
+<section class="band" id="ui"><div class="in"><div class="two"><div>
+<h2>質感來自安靜，重點只留一個</h2>
+<p>現在每個元件都有粗黑框和硬陰影，看起來一樣重，眼睛找不到該按哪裡。新版一個畫面只有一個橘色按鈕，其他都退到後面。</p>
+<ul><li>底部分頁改成收銀、訂單、庫存、報表。預購和電商都放在「訂單」。</li><li>場次、活動、付款方式、備份、操作說明、聯絡與斗內，全部收進右上角設定。</li><li>點商品後直接顯示剩餘可賣量，不用自己減。</li><li>結帳按鈕直接寫「還差多少」或「找多少」。</li></ul>
+<h3 style="margin-top:22px">圖示與文字大小</h3>
+<div class="sizes" id="sizes"></div>
+<p class="sub">現在底部分頁的圖示是 16，字是 11。新版圖示統一三種大小：分頁 24、按鈕 20、文字旁 16。畫面上的表情符號也全部換成同一套線條圖示，各家手機看起來才會一致。</p>
+</div><div>
+<h3>現在的收銀台</h3><img class="shot" src="now.jpg" alt="現在的收銀台：頁首兩行，加入商品後只看得到兩個完整商品" width="469" height="1015">
+</div></div>
+<h3 style="margin-top:36px">從三個參考 App 學到的</h3>
+<table class="stack"><thead><tr><th style="width:22%">App</th><th style="width:39%">值得參考</th><th>姬帳要走自己的路</th></tr></thead><tbody>
+<tr><td><a href="https://boo.zinerstudio.com/guide/">BOO-POS</a></td><td>3 欄商品牆、購物車貼在底部、場次永遠看得到。</td><td>不用它的奶油黃底和吉祥物。它的手冊沒提到預購會扣庫存，這正好是我們的強項。</td></tr>
+<tr><td><a href="https://www.plurk.com/p/3gtnlmc2o0">跳跳收銀台</a></td><td>同時顯示保留量和可售量；一次可以選多張預留單一起結。</td><td>它的介面偏工具感，姬帳要更適合單手操作。</td></tr>
+<tr><td><a href="https://apps.apple.com/tw/app/id1570514205">嬌小的收銀機</a></td><td>商品有大、中、小三種顯示尺寸，每日明細清楚。</td><td>商品卡提供 2 欄和 3 欄可以切換。</td></tr>
+</tbody></table></div></section>
+
+<section class="band soft" id="plan"><div class="in"><h2>分三版上線，每一版都能單獨使用</h2>
+<p>邏輯先修好再換外觀。這樣出問題時，分得出是算錯還是畫面錯。</p>
+<ol class="step">
+<li><h3>v1.2 庫存連動</h3><p>可賣量、預購手動新增與取消、重複匯入檢查、電商銷售登記。資料庫升到第 6 版，舊資料和舊備份都要能用。</p></li>
+<li><h3>v1.3 新報表</h3><p>三張工作表、整個場次匯出、報表頁同步改版。舊 CSV 匯出先保留一版再拿掉。</p></li>
+<li><h3>v2.0 新介面</h3><p>四個分頁、設定頁、新配色與圖示。設計規格要升成 v2.0，取代現在的 Neo-Brutalism，操作說明書也要重拍截圖。</p></li></ol></div></section>
+
+<section class="band ask" id="ask"><div class="in"><h2>要你決定的事</h2><div class="two" style="margin-top:22px">
+<div><h3>視覺選 A 還是 B？</h3><p class="sub">我推薦 A。它跟 Logo 同色，也跟 BOO-POS 的黃色系拉得最開。Logo 目前是聖誕版，過完節只要拿掉帽子就能繼續用。</p></div>
+<div><h3>有沒有嬌小的收銀機匯出的檔案？</h3><p class="sub">有的話給我一份，把買家資料刪掉就好。我會對照它的欄位，再調整一次新報表。</p></div>
+</div></div></section>
+
+<script src="data.js"></script><script src="icons.js"></script>
+<script>{
+const $=i=>document.getElementById(i),fmt=n=>n.toLocaleString('en-US'),nt=n=>'NT$'+fmt(n),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const ic=(k,s=24)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
+const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0),P=Object.fromEntries(DEMO.products.map(p=>[p.id,p]));
+const fresh=()=>({tab:'sale',cat:'全部',look:'a',seg:'pre',stock:Object.fromEntries(DEMO.products.map(p=>[p.id,p.stock])),cart:{},pre:DEMO.pre.map(x=>({...x})),tx:DEMO.tx.map(x=>({...x})),sheet:null,pay:'現金',cash:0,form:null});
+let S=fresh();const PF=['賣貨便','蝦皮','BOOTH'];
+const held=id=>sum(S.pre,o=>sum(o.items,([k,q])=>k===id?q:0)),avail=id=>Math.max(0,S.stock[id]-held(id));
+const total=()=>sum(Object.entries(S.cart),([k,q])=>P[k].price*q),pcs=()=>sum(Object.values(S.cart),q=>q);
+const val=items=>sum(items,([k,q])=>P[k].price*q),names=items=>items.map(([k,q])=>`${P[k].name}×${q}`).join('、');
+const ART={poster:'<rect x="34" y="12" width="52" height="76" rx="2" fill="#fff"/><rect x="39" y="17" width="42" height="56" fill="C"/><circle cx="60" cy="38" r="10" fill="#fff9"/><path d="M42 73c4-18 32-18 36 0z" fill="#fff9"/>',
+book:'<path d="M30 18h56v66H30z" fill="#0002" transform="translate(4 4)"/><path d="M30 18h56v66H30z" fill="C"/><path d="M30 18h9v66h-9z" fill="#0003"/><rect x="48" y="32" width="29" height="5" fill="#fff"/><rect x="48" y="42" width="19" height="3" fill="#fffa"/>',
+card:'<rect x="24" y="30" width="44" height="54" rx="4" fill="#fff" transform="rotate(-10 46 57)"/><rect x="48" y="22" width="44" height="56" rx="4" fill="#fff" transform="rotate(7 70 50)"/><rect x="53" y="27" width="34" height="38" rx="2" fill="C" transform="rotate(7 70 46)"/>',
+stand:'<ellipse cx="60" cy="86" rx="28" ry="7" fill="#fff"/><path d="M46 84c-8-18-6-34 2-42a14 14 0 1 1 24 0c8 8 10 24 2 42z" fill="#fff"/><path d="M50 82c-6-15-5-28 2-36h16c7 8 8 21 2 36z" fill="C"/><circle cx="60" cy="33" r="10" fill="C"/>',
+sticker:'<path d="M34 20h52v46L70 84H34z" fill="#fff"/><path d="M86 66 70 84V66z" fill="#0003"/><path d="m59 30 5 11 12 1-9 8 3 12-11-6-11 6 3-12-9-8 12-1z" fill="C"/>',
+badge:'<circle cx="62" cy="52" r="33" fill="#0002"/><circle cx="60" cy="50" r="33" fill="#fff"/><circle cx="60" cy="50" r="28" fill="C"/><path d="M60 64c-22-14-10-28 0-18 10-10 22 4 0 18z" fill="#fff"/>',
+bag:'<path d="M46 40c0-26 28-26 28 0" fill="none" stroke="C" stroke-width="5"/><path d="M34 38h52l5 48H29z" fill="#fff"/><path d="M34 38h52l1 9H33z" fill="#0001"/><circle cx="60" cy="65" r="11" fill="C"/>'};
+const art=p=>`<svg class="art" viewBox="0 0 120 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="120" height="100" fill="${p.c}" opacity=".32"/>${ART[p.art].replaceAll('"C"',`"${p.c}"`)}</svg>`;
+const seg=(a,cur,act)=>`<div class="seg">${a.map(([k,t])=>`<button type="button" data-a="${act}" data-v="${k}" aria-pressed="${k===cur}">${t}</button>`).join('')}</div>`;
+const V={
+sale(){const cats=['全部',...new Set(DEMO.products.map(p=>p.cat))];return `<div class="chips">${cats.map(c=>`<button type="button" data-a="cat" data-v="${c}" aria-pressed="${c===S.cat}">${c}</button>`).join('')}</div><div class="body"><div class="grid">${DEMO.products.filter(p=>S.cat==='全部'||p.cat===S.cat).map(p=>{const q=S.cart[p.id]||0,l=avail(p.id)-q,h=held(p.id);return `<button type="button" class="p${q?' on':''}" data-a="add" data-v="${p.id}" ${avail(p.id)?'':'disabled'}>${art(p)}${q?`<span class="q">${q}</span>`:''}<span class="t"><b>${p.name}</b><span class="r">$${p.price}<small class="${l<=3?'low':''}">${avail(p.id)?'剩 '+l:h?'已被預購':'售完'}</small></span></span></button>`}).join('')}</div></div>${pcs()?`<div class="cartbar"><button type="button" class="sq" data-a="clear" aria-label="清空購物車">${ic('trash')}</button><button type="button" class="cta" data-a="pay"><small>結帳 ${pcs()} 件</small>${nt(total())}</button></div>`:''}`},
+order(){const on=S.tx.filter(t=>t.ch==='電商');return `<div class="body">${seg([['pre',`預購 ${S.pre.length}`],['on',`電商 ${on.length}`]],S.seg,'seg')}<button type="button" class="btn wide" data-a="new">${ic('plus',20)}${S.seg==='pre'?'新增預購':'登記電商訂單'}</button>${S.seg==='pre'?(S.pre.map(o=>{const due=Math.max(0,val(o.items)-o.paid);return `<div class="row"><div class="h"><div><b>${esc(o.name)}</b> <small>${esc(o.last5)}</small></div><small>${due?`待收 <b>${nt(due)}</b>`:'已付清'}</small></div><p style="margin:4px 0 8px">${names(o.items)}</p><div class="h"><button type="button" class="btn" data-a="drop" data-v="${o.id}">取消預購</button><button type="button" class="btn f" data-a="pick" data-v="${o.id}">${due?'收款並取件':'取件'}</button></div></div>`}).join('')||'<p class="mut">預購都處理完了。</p>'):[...on].reverse().map(t=>`<div class="row"><div class="h"><b>${esc(t.pay)}</b><b>${nt(t.before)}</b></div><small>${t.no}　${names(t.items)}</small></div>`).join('')}</div>`},
+stock(){return `<div class="body"><p class="mut" style="margin:4px 0 6px"><span style="color:var(--pr)">■</span> 可賣　<span style="color:var(--or)">■</span> 預購保留</p>${DEMO.products.map(p=>{const s=S.stock[p.id],h=Math.min(s,held(p.id)),a=avail(p.id),m=Math.max(s,10);return `<div class="row" style="padding:9px 0"><div class="h"><b>${p.name}</b><span>${a?`可賣 <b>${a}</b>`:'<b>不能賣了</b>'}</span></div><div class="sb"><i style="width:${a/m*100}%"></i><i style="width:${h/m*100}%"></i></div><small>在庫 ${s}${h?`，其中 ${h} 個是預購`:''}</small></div>`}).join('')}</div>`},
+report(){const g=k=>sum(S.tx.filter(t=>t.pay===k),t=>t.got),on=sum(S.tx,t=>t.got),pre=sum(S.tx.filter(t=>t.ch==='預購'),t=>t.before),ol=sum(S.tx.filter(t=>t.ch==='電商'),t=>t.before),kv=(a,b)=>`<div class="kv"><span>${a}</span><b>${nt(b)}</b></div>`;const cnt=DEMO.products.map(p=>[p.name,sum(S.tx,t=>sum(t.items,([k,q])=>k===p.id?q:0))]).sort((a,b)=>b[1]-a[1]).slice(0,4);return `<div class="body"><p class="mut" style="margin:8px 0 0">現場收到的錢</p><div class="big">${nt(on)}</div><div style="margin:10px 0 18px">${kv('現金',g('現金'))}${kv('LINE Pay',g('LINE Pay'))}</div><p class="mut" style="margin:0">場外已收的錢</p><div>${kv('預購已付',pre)}${kv('電商',ol)}</div><div class="kv" style="font-size:18px;border:0;margin-top:4px"><b>總銷售額</b><b>${nt(on+pre+ol)}</b></div><p class="mut" style="margin:14px 0 4px">賣最多的商品</p>${cnt.map(([n,q])=>`<div style="display:grid;grid-template-columns:64px 1fr 28px;gap:8px;align-items:center;padding:3px 0"><span>${n}</span><span class="sb" style="margin:0"><i style="width:${q/cnt[0][1]*100}%"></i></span><b class="n">${q}</b></div>`).join('')}</div>`}};
+const stp=(id,q,max,act)=>`<div class="stp"><button type="button" data-a="${act}" data-v="${id}" data-d="-1" aria-label="${P[id].name} 減一" ${q?'':'disabled'}>${ic('minus',20)}</button><b>${q}</b><button type="button" data-a="${act}" data-v="${id}" data-d="1" aria-label="${P[id].name} 加一" ${q<max?'':'disabled'}>${ic('plus',20)}</button></div>`;
+const hd=t=>`<div class="hd">${t}<button type="button" class="ib" data-a="close" aria-label="關閉">${ic('x')}</button></div>`;
+function sheet(){if(S.sheet==='pay'){const t=total(),cash=S.pay==='現金',d=S.cash-t;return `${hd('結帳')}<div class="body">${Object.entries(S.cart).map(([k,q])=>`<div class="row h" style="display:flex;justify-content:space-between;align-items:center;padding:8px 0"><span><b>${P[k].name}</b><br><small>${nt(P[k].price*q)}</small></span>${stp(k,q,avail(k),'qty')}</div>`).join('')}<div class="kv" style="border:0;align-items:baseline;margin-top:8px"><span>應收</span><span class="big">${nt(t)}</span></div>${seg([['現金',ic('cash',20)+' 現金'],['LINE Pay',ic('phone',20)+' LINE Pay']],S.pay,'method')}${cash?`<div class="quick">${[...new Set([t,...[100,500,1000,2000].filter(x=>x>t)])].slice(0,3).map((x,i)=>`<button type="button" data-a="cash" data-v="${x}" aria-pressed="${S.cash===x}">${i?fmt(x):'剛好'}</button>`).join('')}</div>`:'<p class="mut">請先確認對方手機顯示付款成功。</p>'}</div><div class="cartbar"><button type="button" class="cta" data-a="done" ${cash&&d<0?'disabled':''}>${cash?(d<0?`還差 ${nt(S.cash?-d:t)}`:`<small>完成結帳</small>${d?'找 '+nt(d):'不用找'}`):`<small>已收到，完成</small>${nt(t)}`}</button></div>`}
+if(S.sheet==='form'){const f=S.form,on=f.kind==='on',it=Object.entries(f.items),v=val(it);return `${hd(on?'登記電商訂單':'新增預購')}<div class="body">${on?seg(PF.map(x=>[x,x]),f.pf,'pf')+`<label for="f1">訂單編號（選填）</label><input id="f1" value="${esc(f.a)}" autocomplete="off">`:`<label for="f1">買家暱稱</label><input id="f1" value="${esc(f.a)}" autocomplete="off"><label for="f2">末五碼</label><input id="f2" inputmode="numeric" maxlength="5" value="${esc(f.b)}" autocomplete="off">`}<label>商品</label>${DEMO.products.map(p=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid var(--pl)"><span><b>${p.name}</b> <small class="mut">可賣 ${avail(p.id)}</small></span>${stp(p.id,f.items[p.id]||0,avail(p.id),'fq')}</div>`).join('')}</div><div class="cartbar"><button type="button" class="cta" data-a="save" ${v?'':'disabled'}>${v?`<small>${on?'存檔並扣庫存':'存檔並保留'}</small>${nt(v)}`:'先選商品'}</button></div>`}return ''}
+let tm;const toast=m=>{const t=document.querySelector('.toast');if(!t)return;t.textContent=m;t.hidden=false;clearTimeout(tm);tm=setTimeout(()=>t.hidden=true,3200)};
+const TAB=[['sale','收銀','cart'],['order','訂單','list'],['stock','庫存','box'],['report','報表','chart']];
+function draw(keep){const y=keep?[...$('ph').querySelectorAll('.body')].map(b=>b.scrollTop):[];$('ph').dataset.look=S.look;
+$('ph').innerHTML=`<div class="top"><span class="ev">${esc(DEMO.event)}</span><button type="button" class="ib" data-a="gear" aria-label="設定">${ic('gear')}</button></div>${V[S.tab]()}<div class="tabs">${TAB.map(([k,t,i])=>`<button type="button" data-a="tab" data-v="${k}" ${k===S.tab?'aria-current="page"':''}><span>${ic(i)}</span>${t}</button>`).join('')}</div><div class="sheet" ${S.sheet?'':'hidden'}>${sheet()}</div><div class="toast" role="status" hidden></div>`;
+[...$('ph').querySelectorAll('.body')].forEach((b,i)=>b.scrollTop=y[i]||0);
+$('la').setAttribute('aria-pressed',S.look==='a');$('lb').setAttribute('aria-pressed',S.look==='b')}
+const now=()=>new Date().toTimeString().slice(0,5),no=c=>c+String(S.tx.filter(t=>t.no[0]===c).length+1).padStart(3,'0'),take=it=>it.forEach(([k,q])=>S.stock[k]-=q);
+const A={tab(v){S.tab=v;draw()},cat(v){S.cat=v;draw()},seg(v){S.seg=v;draw()},
+add(v){const q=S.cart[v]||0;if(q>=avail(v)){const h=held(v);return toast(h?`剩下的 ${h} 個是 ${S.pre.filter(o=>o.items.some(i=>i[0]===v)).map(o=>o.name).join('、')} 的預購`:'已經沒有庫存了')}S.cart[v]=q+1;draw(1)},
+clear(){S.cart={};draw(1)},pay(){S.sheet='pay';S.cash=0;S.pay='現金';draw(1)},close(){S.sheet=null;draw()},
+qty(v,d){S.cart[v]+=d;S.cash=0;if(!S.cart[v])delete S.cart[v];if(!pcs())S.sheet=null;draw(1)},method(v){S.pay=v;S.cash=0;draw(1)},cash(v){S.cash=+v;draw(1)},
+done(){const it=Object.entries(S.cart),t=total(),c=S.pay==='現金'?S.cash-t:0;take(it);S.tx.push({no:no('R'),time:now(),ch:'現場',items:it,pay:S.pay,got:t,before:0});S.cart={};S.sheet=null;draw();toast(c?`完成，找 ${nt(c)}`:'完成結帳')},
+pick(v){const o=S.pre.find(x=>x.id==v),t=val(o.items),due=Math.max(0,t-o.paid);take(o.items);S.pre=S.pre.filter(x=>x!==o);S.tx.push({no:no('R'),time:now(),ch:'預購',items:o.items,pay:due?'現金':'已付清',got:due,before:t-due});draw(1);toast(`${o.name} 取件完成，庫存已扣`)},
+drop(v){const o=S.pre.find(x=>x.id==v);S.pre=S.pre.filter(x=>x!==o);draw(1);toast(`已取消，${names(o.items)} 可以賣了`)},
+new(){S.form={kind:S.seg,a:'',b:'',pf:PF[0],items:{}};S.sheet='form';S.cart={};draw(1)},pf(v){S.form.pf=v;draw(1)},fq(v,d){const f=S.form.items;f[v]=(f[v]||0)+d;if(!f[v])delete f[v];draw(1)},
+save(){const f=S.form,it=Object.entries(f.items);if(f.kind==='on'){take(it);S.tx.push({no:no('E'),time:now(),ch:'電商',items:it,pay:f.pf,got:0,before:val(it)});S.sheet=null;draw();toast('已登記，庫存已扣')}else{S.pre.unshift({id:Date.now(),name:f.a||'未填暱稱',last5:f.b,items:it,paid:0});S.sheet=null;draw();toast('已保留，收銀台的可賣量已更新')}},
+gear(){toast('設定頁放：場次、活動、付款方式、備份、操作說明')}};
+$('ph').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)A[b.dataset.a](b.dataset.v,+b.dataset.d)});
+$('ph').addEventListener('input',e=>{if(e.target.id==='f1')S.form.a=e.target.value;if(e.target.id==='f2')S.form.b=e.target.value});
+$('la').onclick=()=>{S.look='a';draw(1)};$('lb').onclick=()=>{S.look='b';draw(1)};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>S);const start=d=>{if(d&&d.stock)S=d;draw()};hot?.ready?hot.ready(start):start(hot?.data);
+// 報表對照
+const TX=DEMO.tx,D=DEMO.products,qty=(t,id)=>sum(t.items,([k,q])=>k===id?q:0);
+$('old').innerHTML=`<table><tr><th>編號</th><th>類型</th>${D.map(p=>`<th>${p.name}</th>`).join('')}<th>小計</th></tr>${TX.map(t=>`<tr><td>${t.no}</td><td>${t.ch}</td>${D.map(p=>{const q=qty(t,p.id);return `<td class="n${q?'':' z'}">${q}</td>`}).join('')}<td class="n">${t.ch==='電商'?t.before:t.got}</td></tr>`).join('')}</table>`;
+const by=(p,c)=>sum(TX.filter(t=>t.ch===c),t=>qty(t,p.id)),C=['現場','預購','電商'],dash=n=>n?fmt(n):'–';
+$('neu').innerHTML=`<table><tr><th>商品</th><th class="n">單價</th>${C.map(c=>`<th class="n">${c}</th>`).join('')}<th class="n">合計</th><th class="n">金額</th><th class="n">剩餘</th></tr>${[...new Set(D.map(p=>p.cat))].map(cat=>{const g=D.filter(p=>p.cat===cat),line=(n,pr,a,m,s,k='')=>`<tr class="${k}"><td>${n}</td><td class="n">${pr}</td>${a.map(x=>`<td class="n">${dash(x)}</td>`).join('')}<td class="n">${dash(sum(a,x=>x))}</td><td class="n">${fmt(m)}</td><td class="n">${s}</td></tr>`,v=p=>C.map(c=>by(p,c));return g.map(p=>line(p.name,p.price,v(p),sum(v(p),x=>x)*p.price,p.stock)).join('')+line(cat+' 小計','',C.map(c=>sum(g,p=>by(p,c))),sum(g,p=>sum(v(p),x=>x)*p.price),'','s')}).join('')}<tr><td colspan="6">活動折抵</td><td class="n">-${sum(TX,t=>t.disc||0)}</td><td></td></tr><tr class="s"><td colspan="6">總銷售額</td><td class="n">${fmt(sum(TX,t=>t.got+t.before))}</td><td></td></tr></table>`;
+$('sizes').innerHTML=[['現在的分頁',16,11],['新的分頁',24,13],['按鈕',20,16],['文字旁',16,15]].map(([t,s,f])=>`<div>${ic('cart',s)}<span style="font-size:${f}px;display:block">收銀</span><small class="sub">${t}<br>圖示 ${s}・字 ${f}</small></div>`).join('');
+}</script></body></html>
